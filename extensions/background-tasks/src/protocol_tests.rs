@@ -8,6 +8,8 @@ use crate::task::{self, Status};
 use crate::test_host::{Answer, Host};
 use crate::tests::{Temp, sample};
 
+const MEMBERSHIP: &str = "session.findCustomMessageIds";
+
 fn task_id(text: &str) -> String {
     let start = text.find('(').unwrap() + 1;
     text[start..start + 8].to_owned()
@@ -295,7 +297,21 @@ fn saving_pi(entries: Arc<Mutex<Vec<Value>>>) -> Answer {
             );
             Value::Null
         }
-        "session.getEntries" => json!(*entries.lock().unwrap()),
+        MEMBERSHIP => {
+            let entries = entries.lock().unwrap();
+            let ids = params["ids"].as_array().unwrap();
+            let found: Vec<_> = ids
+                .iter()
+                .filter(|id| {
+                    entries.iter().any(|entry| {
+                        entry["type"] == "custom_message"
+                            && entry["customType"] == params["customType"]
+                            && entry["details"]["id"] == **id
+                    })
+                })
+                .collect();
+            json!(found)
+        }
         "ctx.isIdle" => json!(true),
         _ => json!({}),
     })
@@ -303,7 +319,8 @@ fn saving_pi(entries: Arc<Mutex<Vec<Value>>>) -> Answer {
 
 async fn started(host: &mut Host, temp: &Temp, session: &str, mode: &str) -> Value {
     let agent = temp.0.join("agent");
-    let init = json!({"protocolVersion":1,"cwd":temp.0,"agentDir":agent,"hasUI":false,"mode":mode});
+    let init = json!({"protocolVersion":1,"cwd":temp.0,"agentDir":agent,"hasUI":false,"mode":mode,
+        "features":[MEMBERSHIP]});
     host.call(0, "initialize", init).await;
     let file = temp.0.join(format!("{session}.jsonl"));
     let ctx = json!({"cwd":temp.0,"hasUI":false,"sessionId":session,"sessionFile":file});
@@ -337,7 +354,8 @@ async fn a_notification_counts_once_the_session_holds_it() {
     assert!(host.pump_until(Duration::from_secs(10), confirmed).await);
     host.pump_until(Duration::from_secs(1), |_| false).await;
     assert_eq!(host.count("session.sendMessage"), 1);
-    assert_eq!(host.count("session.getEntries"), 1);
+    assert_eq!(host.count(MEMBERSHIP), 1);
+    assert_eq!(host.count("session.getEntries"), 0);
     assert_eq!(entries.lock().unwrap().len(), 1);
 }
 
@@ -353,7 +371,8 @@ async fn a_notification_already_in_the_session_is_not_sent_again() {
     done.save().unwrap();
     let saved = json!({"type":"custom_message","customType":"background-task-notification",
         "content":"<background-task-notification>","details":{"id":"abcd0001"},"id":"e0"});
-    let entries = Arc::new(Mutex::new(vec![saved]));
+    let unrelated = json!({"type":"message", "content":"unrelated".repeat(128 * 1024)});
+    let entries = Arc::new(Mutex::new(vec![unrelated, saved]));
     let mut host = Host::start();
     host.answer = saving_pi(entries.clone());
     started(&mut host, &temp, "s3", "rpc").await;
@@ -362,7 +381,52 @@ async fn a_notification_already_in_the_session_is_not_sent_again() {
     assert!(host.pump_until(Duration::from_secs(10), confirmed).await);
     host.pump_until(Duration::from_secs(1), |_| false).await;
     assert_eq!(host.count("session.sendMessage"), 0);
-    assert_eq!(entries.lock().unwrap().len(), 1);
+    assert_eq!(host.count("session.getEntries"), 0);
+    assert_eq!(host.count(MEMBERSHIP), 1);
+    assert_eq!(entries.lock().unwrap().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_without_a_usable_lookup_keeps_the_previous_send_unconfirmed() {
+    for advertised in [false, true] {
+        let temp = Temp::new();
+        let agent = temp.0.join("agent");
+        let mut done = sample("abcd0001", Status::Completed);
+        done.dir = agent
+            .join("ext/background-tasks/sessions/unknown")
+            .join(&done.id);
+        done.notice_sent_at = Some(task::now_ms() - 1_000);
+        task::create_private_dir(&done.dir).unwrap();
+        done.save().unwrap();
+
+        let mut host = Host::start();
+        host.answer = Box::new(|method, _| match method {
+            "ctx.isIdle" => json!(true),
+            MEMBERSHIP => json!(["unrequested"]),
+            _ => json!({}),
+        });
+        let mut init =
+            json!({"protocolVersion":1,"cwd":temp.0,"agentDir":agent,"hasUI":false,"mode":"rpc"});
+        if advertised {
+            init["features"] = json!([MEMBERSHIP]);
+        }
+        host.call(0, "initialize", init).await;
+        let ctx = json!({"cwd":temp.0,"hasUI":false,"sessionId":"unknown"});
+        let start = json!({"name":"session_start","event":{"reason":"resume"},"ctx":ctx});
+        host.call(1, "event", start).await;
+        assert!(
+            host.pump_until(Duration::from_secs(10), |host| host.count("ctx.isIdle")
+                >= 2)
+                .await
+        );
+        assert_eq!(host.count(MEMBERSHIP) != 0, advertised);
+        assert_eq!(host.count("session.getEntries"), 0);
+        assert_eq!(host.count("session.sendMessage"), 0);
+        assert_eq!(
+            read_json(&done.dir.join(task::TASK_FILE))["notified"],
+            false
+        );
+    }
 }
 
 #[tokio::test]

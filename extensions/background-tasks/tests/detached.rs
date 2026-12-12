@@ -147,7 +147,8 @@ impl Ext {
         };
         let init = json!({ "protocolVersion": 1, "piVersion": "0.12.18", "cwd": setup.cwd,
             "agentDir": setup.agent, "extensionPath": "native:test/background-tasks",
-            "platform": std::env::consts::OS, "mode": mode, "hasUI": false, "flags": {} });
+            "platform": std::env::consts::OS, "mode": mode, "hasUI": false, "flags": {},
+            "features": ["session.findCustomMessageIds"] });
         ext.call("initialize", init);
         ext.send(json!({ "jsonrpc": "2.0", "method": "initialized", "params": {} }));
         let start = json!({ "name": "session_start", "event": { "type": "session_start",
@@ -203,7 +204,21 @@ impl Ext {
         };
         let params = &message["params"];
         let result = match message["method"].as_str().unwrap_or("") {
-            "session.getEntries" => json!(*self.entries.lock().unwrap()),
+            "session.findCustomMessageIds" => {
+                assert_eq!(params["customType"], NOTIFICATION);
+                let entries = self.entries.lock().unwrap();
+                let ids = params["ids"].as_array().unwrap();
+                let saved: Vec<_> = ids
+                    .iter()
+                    .filter(|id| {
+                        entries.iter().any(|entry| {
+                            entry["customType"] == NOTIFICATION && entry["details"]["id"] == **id
+                        })
+                    })
+                    .collect();
+                json!(saved)
+            }
+            "session.getEntries" => panic!("notification confirmation requested whole history"),
             "session.sendMessage" => {
                 if params["customType"] == NOTIFICATION {
                     self.notices.push(params.clone());
