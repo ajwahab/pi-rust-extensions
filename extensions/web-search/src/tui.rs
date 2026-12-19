@@ -9,7 +9,7 @@ use crate::context::load_config;
 use crate::keys::{KeySource, api_key, keys_path, mask, set_key};
 use crate::toolsync::{Shared, sync};
 
-const CHOICES: [&str; 6] = ["auto", "native", "exa", "firecrawl", "brave", "tavily"];
+const CHOICES: [&str; 7] = ["auto", "native", "exa", "firecrawl", "brave", "tavily", "tinyfish"];
 
 async fn pick(host: &Host, title: &str, options: &[String]) -> Result<Option<usize>> {
     let answer = host.select(title, options).await?;

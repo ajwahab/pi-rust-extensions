@@ -1,9 +1,10 @@
-//! Search APIs with their own keys: Exa, Firecrawl, Brave, and Tavily.
+//! Search APIs with their own keys: Exa, Firecrawl, Brave, Tavily, and TinyFish.
 
 mod brave;
 mod exa;
 mod firecrawl;
 mod tavily;
+mod tinyfish;
 
 use anyhow::{Result, bail};
 
@@ -33,6 +34,7 @@ pub async fn fetch(call: &Call, endpoint: &Endpoint, urls: &[String]) -> Result<
         Api::Firecrawl => Ok(firecrawl::scrape_all(call, endpoint, urls).await),
         Api::Tavily => tavily::extract(call, endpoint, urls).await,
         Api::Brave => bail!("Brave Search has no page fetch API"),
+        Api::TinyFish => tinyfish::fetch(call, endpoint, urls).await,
     }
 }
 
@@ -49,6 +51,7 @@ pub async fn web_search(
         Api::Firecrawl => firecrawl::search(call, endpoint, query).await?,
         Api::Brave => brave::search(call, endpoint, query).await?,
         Api::Tavily => tavily::search(call, endpoint, query).await?,
+        Api::TinyFish => tinyfish::search(call, endpoint, query).await?,
     };
     let mut result = search_result(
         query,
@@ -87,4 +90,14 @@ fn join_snippets(snippets: &[String]) -> Option<String> {
         .filter(|s| !s.is_empty())
         .collect();
     (!parts.is_empty()).then(|| parts.join(" ... "))
+}
+
+/// Replaces `.search.` with `.fetch.` in a TinyFish host URL for mock/custom bases.
+fn sibling_url(base_url: &str, from: &str, to: &str) -> String {
+    let needle = format!(".{from}.");
+    if base_url.contains(&needle) {
+        base_url.replacen(&needle, &format!(".{to}."), 1)
+    } else {
+        base_url.to_owned()
+    }
 }

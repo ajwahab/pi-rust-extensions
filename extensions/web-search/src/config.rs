@@ -17,11 +17,18 @@ pub enum Api {
     Firecrawl,
     Brave,
     Tavily,
+    TinyFish,
 }
 
 impl Api {
     /// Order of the `auto` fallback.
-    pub const ALL: [Api; 4] = [Api::Exa, Api::Tavily, Api::Brave, Api::Firecrawl];
+    pub const ALL: [Api; 5] = [
+        Api::Exa,
+        Api::Tavily,
+        Api::Brave,
+        Api::Firecrawl,
+        Api::TinyFish,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -29,6 +36,7 @@ impl Api {
             Api::Firecrawl => "firecrawl",
             Api::Brave => "brave",
             Api::Tavily => "tavily",
+            Api::TinyFish => "tinyfish",
         }
     }
 
@@ -38,6 +46,7 @@ impl Api {
             Api::Firecrawl => "Firecrawl",
             Api::Brave => "Brave",
             Api::Tavily => "Tavily",
+            Api::TinyFish => "TinyFish",
         }
     }
 
@@ -47,6 +56,7 @@ impl Api {
             Api::Firecrawl => "FIRECRAWL_API_KEY",
             Api::Brave => "BRAVE_API_KEY",
             Api::Tavily => "TAVILY_API_KEY",
+            Api::TinyFish => "TINYFISH_API_KEY",
         }
     }
 
@@ -56,6 +66,7 @@ impl Api {
             Api::Firecrawl => "https://api.firecrawl.dev",
             Api::Brave => "https://api.search.brave.com",
             Api::Tavily => "https://api.tavily.com",
+            Api::TinyFish => "https://api.search.tinyfish.ai",
         }
     }
 

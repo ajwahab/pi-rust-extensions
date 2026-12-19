@@ -1,5 +1,5 @@
 //! Web search and URL context tools for pi: provider-native search with the current model's
-//! credentials, plus Exa, Firecrawl, Brave, and Tavily.
+//! credentials, plus Exa, Firecrawl, Brave, Tavily, and TinyFish.
 
 pub mod api;
 pub mod auth;

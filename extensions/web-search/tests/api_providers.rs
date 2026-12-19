@@ -182,6 +182,54 @@ async fn tavily_search_and_extract() {
 }
 
 #[tokio::test]
+async fn tinyfish_search_and_fetch() {
+    let search = json!({ "results": [
+        { "title": "TF", "url": "https://tf.test/", "snippet": "tiny snippet", "date": "2026-12-01" }
+    ] });
+    let fetch = json!({
+        "results": [{ "url": "https://tf.test/", "title": "TF Page", "text": "# TF" }],
+        "errors": [{ "url": "https://bad.test/", "error": "bot_blocked", "status": 403 }]
+    });
+    let server = MockServer::start(vec![("/", Reply::json(search))]).await;
+    let fetch_server = MockServer::start(vec![("/", Reply::json(fetch))]).await;
+    let mut ep = endpoint(Api::TinyFish, &server);
+    let result = api::web_search(&Call::quiet(), &ep, "tinyfish", &[])
+        .await
+        .unwrap();
+    let requests = server.requests();
+    assert_eq!(requests[0].method, "GET");
+    assert_eq!(requests[0].headers["x-api-key"], "k-test");
+    assert!(
+        result
+            .text
+            .contains("1. TF\n   https://tf.test/\n   Published: 2026-12-01\n   tiny snippet")
+    );
+
+    ep.base_url = fetch_server.url.clone();
+    let pages = api::url_context(
+        &Call::quiet(),
+        &ep,
+        "q",
+        &urls(&["https://tf.test/", "https://bad.test/"]),
+    )
+    .await
+    .unwrap();
+    let fetch_req = fetch_server.only();
+    assert_eq!(fetch_req.method, "POST");
+    assert_eq!(fetch_req.headers["x-api-key"], "k-test");
+    assert_eq!(
+        fetch_req.body,
+        json!({ "urls": ["https://tf.test/", "https://bad.test/"], "format": "markdown" })
+    );
+    assert!(pages.text.contains("## TF Page\nhttps://tf.test/\n\n# TF"));
+    assert!(
+        pages
+            .text
+            .contains("## Failed: https://bad.test/\nbot_blocked (403)")
+    );
+}
+
+#[tokio::test]
 async fn http_errors_name_the_provider() {
     let server = MockServer::start(vec![("/search", Reply::status(401, "bad key"))]).await;
     let err = api::web_search(&Call::quiet(), &endpoint(Api::Exa, &server), "q", &[])

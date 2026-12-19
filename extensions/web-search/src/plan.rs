@@ -18,7 +18,7 @@ pub enum Plan {
     Fail(ToolResult),
 }
 
-const KEY_HINT: &str = " Or add an Exa, Tavily, Brave, or Firecrawl API key with /web-search.";
+const KEY_HINT: &str = " Or add an Exa, Tavily, Brave, Firecrawl, or TinyFish API key with /web-search.";
 
 pub fn endpoint(agent_dir: &Path, loaded: &Loaded, api: Api) -> Option<Endpoint> {
     let (key, _) = api_key(agent_dir, api)?;
@@ -216,7 +216,7 @@ fn unsupported_url_context(model: Option<&SearchModel>, provider: &str) -> Plan 
         |m| format!("{} ({}/{})", m.id, m.provider, m.api),
     );
     let text = format!(
-        "url_context currently requires a Google Gemini-compatible model. Current model: {current}.\n\nUse web_search for cross-provider web search, or switch to Gemini for provider-native URL context retrieval. Exa, Tavily, and Firecrawl keys also enable url_context through /web-search."
+        "url_context currently requires a Google Gemini-compatible model. Current model: {current}.\n\nUse web_search for cross-provider web search, or switch to Gemini for provider-native URL context retrieval. Exa, Tavily, Firecrawl, and TinyFish keys also enable url_context through /web-search."
     );
     let details = json!({ "error": "unsupported_provider", "providerKind": provider, "model": model.map(|m| m.id.clone()), "supportedProviders": ["google", "google-generative-ai"], "grounded": false });
     Plan::Fail(error_result(&text, details))

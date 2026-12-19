@@ -2,7 +2,7 @@
 
 Created 2026-10-30. Last updated 2026-11-04.
 
-This extension adds web search and URL reading to pi. It is a Rust port of [pi-web-search](https://github.com/ttttmr/pi-web-search) 1.7.0. The tool names, parameters, and `details` fields are the same as upstream. The extension also adds four search APIs: Exa, Firecrawl, Brave, and Tavily.
+This extension adds web search and URL reading to pi. It is a Rust port of [pi-web-search](https://github.com/ttttmr/pi-web-search) 1.7.0. The tool names, parameters, and `details` fields are the same as upstream. The extension also adds five search APIs: Exa, Firecrawl, Brave, Tavily, and TinyFish.
 
 ## Tools
 
@@ -24,15 +24,16 @@ pi removes `url_context` from the active tools when no provider can read URLs. p
 | `firecrawl` | Firecrawl, also a self-hosted Firecrawl | Yes | Yes |
 | `brave` | Brave Search | Yes | No |
 | `tavily` | Tavily | Yes | Yes |
+| `tinyfish` | TinyFish | Yes | Yes |
 | `auto` | Selection by rule (the default) | See below | See below |
 
 `auto` for `web_search`:
 
 1. If `searchModel` or the legacy file sets a model, the extension uses that model. It does not try a different provider.
 2. If the current model has native search, the extension uses it.
-3. Else, the extension uses the first API provider that has a key, in this order: Exa, Tavily, Brave, Firecrawl.
+3. Else, the extension uses the first API provider that has a key, in this order: Exa, Tavily, Brave, Firecrawl, TinyFish.
 
-`auto` for `url_context` uses the current model if it is a Gemini or Ollama Cloud model. Else, it uses the first API provider with a key that can read pages: Exa, Tavily, Firecrawl.
+`auto` for `url_context` uses the current model if it is a Gemini or Ollama Cloud model. Else, it uses the first API provider with a key that can read pages: Exa, Tavily, Brave, Firecrawl, TinyFish.
 
 ### Native search
 
@@ -78,14 +79,15 @@ Provider settings can use the global or project scope. API keys use the global k
     "exa": { "baseUrl": "https://api.exa.ai", "maxResults": 10 },
     "firecrawl": { "baseUrl": "https://api.firecrawl.dev", "maxResults": 10 },
     "brave": { "baseUrl": "https://api.search.brave.com", "maxResults": 10 },
-    "tavily": { "baseUrl": "https://api.tavily.com", "maxResults": 10 }
+    "tavily": { "baseUrl": "https://api.tavily.com", "maxResults": 10 },
+    "tinyfish": { "baseUrl": "https://api.search.tinyfish.ai", "maxResults": 10 }
   }
 }
 ```
 
 | Key | Default | Values |
 | --- | --- | --- |
-| `defaultProvider` | `auto` | `auto`, `native`, `exa`, `firecrawl`, `brave`, `tavily` |
+| `defaultProvider` | `auto` | `auto`, `native`, `exa`, `firecrawl`, `brave`, `tavily`, `tinyfish` |
 | `tools.web_search`, `tools.url_context` | `defaultProvider` | The same values |
 | `searchModel` | The current model | `provider/id` |
 | `providers.<id>.baseUrl` | The URLs above | A URL |
@@ -103,6 +105,7 @@ The extension uses the key in `keys.json`. If there is no key in the file, it us
 | Firecrawl | `FIRECRAWL_API_KEY` |
 | Brave | `BRAVE_API_KEY` |
 | Tavily | `TAVILY_API_KEY` |
+| TinyFish | `TINYFISH_API_KEY` |
 
 ## Provider API documents
 
@@ -112,6 +115,7 @@ Read 2026-10-29.
 - Firecrawl: <https://docs.firecrawl.dev/api-reference/endpoint/search>, <https://docs.firecrawl.dev/api-reference/endpoint/scrape>. `Authorization: Bearer`.
 - Brave: <https://api-dashboard.search.brave.com/app/documentation/web-search/get-started>. Header `X-Subscription-Token`. `count` has a maximum of 20.
 - Tavily: <https://docs.tavily.com/documentation/api-reference/endpoint/search>, <https://docs.tavily.com/documentation/api-reference/endpoint/extract>. `Authorization: Bearer`.
+- TinyFish: <https://docs.tinyfish.ai/api-reference/search-the-web.md>, <https://docs.tinyfish.ai/tinyfetch/api/fetch.md>. Header `x-api-key`.
 - OpenAI: <https://platform.openai.com/docs/guides/tools-web-search>.
 - Anthropic: <https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/web-search-tool>.
 - Gemini: <https://ai.google.dev/gemini-api/docs/google-search>, <https://ai.google.dev/gemini-api/docs/url-context>.
