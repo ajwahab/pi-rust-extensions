@@ -91,7 +91,7 @@ Provider settings can use the global or project scope. API keys use the global k
 | `tools.web_search`, `tools.url_context` | `defaultProvider` | The same values |
 | `searchModel` | The current model | `provider/id` |
 | `providers.<id>.baseUrl` | The URLs above | A URL |
-| `providers.<id>.maxResults` | `10` | 1 to 20 |
+| `providers.<id>.maxResults` | `10` | 1 to 20 (1 to 10 for TinyFish; it has no limit parameter) |
 
 A project config can send requests and keys to a different host. Thus the extension ignores the project file in a project that pi does not trust. It writes one log line when it ignores the file.
 

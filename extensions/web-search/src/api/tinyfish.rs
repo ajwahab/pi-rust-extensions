@@ -55,7 +55,8 @@ pub async fn search(call: &Call, endpoint: &Endpoint, query: &str) -> Result<Fou
         .header("accept", "application/json")
         .header("x-api-key", &endpoint.key);
     let data: SearchResponse = call.json(request, "TinyFish").await?;
-    let limit = endpoint.max_results as usize;
+    // TinyFish has no limit parameter; one page yields about ten results.
+    let limit = endpoint.max_results.min(10) as usize;
     let hits = data
         .results
         .into_iter()
