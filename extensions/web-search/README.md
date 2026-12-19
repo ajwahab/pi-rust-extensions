@@ -33,7 +33,7 @@ pi removes `url_context` from the active tools when no provider can read URLs. p
 2. If the current model has native search, the extension uses it.
 3. Else, the extension uses the first API provider that has a key, in this order: Exa, Tavily, Brave, Firecrawl, TinyFish.
 
-`auto` for `url_context` uses the current model if it is a Gemini or Ollama Cloud model. Else, it uses the first API provider with a key that can read pages: Exa, Tavily, Brave, Firecrawl, TinyFish.
+`auto` for `url_context` uses the current model if it is a Gemini or Ollama Cloud model. Else, it uses the first API provider with a key that can read pages: Exa, Tavily, Firecrawl, TinyFish.
 
 ### Native search
 

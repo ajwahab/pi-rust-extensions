@@ -199,6 +199,7 @@ async fn tinyfish_search_and_fetch() {
     let requests = server.requests();
     assert_eq!(requests[0].method, "GET");
     assert_eq!(requests[0].headers["x-api-key"], "k-test");
+    assert!(requests[0].path.contains("query=tinyfish"));
     assert!(
         result
             .text

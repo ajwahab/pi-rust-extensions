@@ -101,3 +101,24 @@ fn sibling_url(base_url: &str, from: &str, to: &str) -> String {
         base_url.to_owned()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::sibling_url;
+
+    #[test]
+    fn sibling_url_swaps_the_host_subdomain() {
+        assert_eq!(
+            sibling_url("https://api.search.tinyfish.ai", "search", "fetch"),
+            "https://api.fetch.tinyfish.ai"
+        );
+    }
+
+    #[test]
+    fn sibling_url_is_a_no_op_without_the_subdomain() {
+        assert_eq!(
+            sibling_url("http://127.0.0.1:8080", "search", "fetch"),
+            "http://127.0.0.1:8080"
+        );
+    }
+}
