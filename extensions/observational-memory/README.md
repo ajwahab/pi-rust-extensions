@@ -58,6 +58,7 @@ The extension ignores a value of the wrong type or range and keeps the earlier v
 | `showWorkerNotifications` | `true` | Shows worker progress notifications. Worker errors always show. |
 | `passive` | `false` | Stops the workers and the automatic compaction. Compaction summaries, commands and `recall` stay on. |
 | `debugLog` | `false` | Writes an NDJSON debug log. |
+| `completionTimeout` | `300` | Seconds before a worker completion times out. |
 
 ## Paths
 
@@ -83,7 +84,7 @@ Compaction `details`: `{ type: "om.folded", version: 1, fullFold, observations, 
 - Model and credential problems come from `llm.complete` as a worker error. Upstream checks the credentials before the call.
 - pi has no custom tool renderers over the native protocol. `recall` returns plain text; the TUI shows no aligned rows and no collapsed view.
 - The clipboard copy writes the text to a file and runs `sh -c '<command> < <file> > /dev/null 2>&1'` (`cmd /C clip < <file> > NUL 2>&1` on Windows).
-- Each worker completion times out after 300 s. A failed or empty observer or reflector run waits for another `observeAfterTokens` or `reflectAfterTokens` of growth before it retries.
+- Each worker completion times out after `completionTimeout` seconds (default 300). A failed or empty observer or reflector run waits for another `observeAfterTokens` or `reflectAfterTokens` of growth before it retries.
 - Consolidation and compaction do not overlap: a compaction from `agent_settled` waits for the next `agent_settled` while the workers run, and the workers skip a turn while a compaction runs. A worker drops its result when the branch no longer contains the entries it covered (for example after `/tree`), and the ledger ignores records whose `coversUpToId` is not on the branch.
 - Upstream adds `x-opencode-session` headers for opencode providers. `llm.complete` takes no headers, so the extension does not send them.
 - Config also comes from the two `ext/observational-memory.json` files. The project file needs a trusted project.

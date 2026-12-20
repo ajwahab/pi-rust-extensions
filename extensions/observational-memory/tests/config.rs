@@ -16,6 +16,7 @@ fn defaults_match_upstream() {
     assert_eq!(config.agent_max_tokens, 32_000);
     assert!(config.show_worker_notifications && !config.passive && !config.debug_log);
     assert_eq!(config.thinking(), "low");
+    assert_eq!(config.completion_timeout_seconds, 300);
 }
 
 #[test]
@@ -25,7 +26,8 @@ fn later_sources_win_per_key_and_invalid_values_are_ignored() {
         "model": { "provider": "openai", "id": "gpt-5-mini", "thinking": "minimal" } });
     let settings = json!({ "observeAfterTokens": -3, "passive": false, "compactAfterTokensMode": "ratio",
         "observationsPoolMaxTokens": 8000, "observationsPoolTargetTokens": 9000 });
-    let config = merge(&[global, Value::Null, project, settings], None);
+    let config = merge(&[global, Value::Null, project, settings,
+        json!({ "completionTimeout": 45 }), json!({ "completionTimeout": 0 })], None);
     assert_eq!(config.observe_after_tokens, 6000);
     assert_eq!(config.reflect_after_tokens, 7000);
     assert!(!config.passive);
@@ -38,6 +40,7 @@ fn later_sources_win_per_key_and_invalid_values_are_ignored() {
         ("openai", "gpt-5-mini")
     );
     assert_eq!(config.thinking(), "minimal");
+    assert_eq!(config.completion_timeout_seconds, 45);
 
     let valid_target = merge(
         &[json!({ "observationsPoolTargetTokens": 3000 })],

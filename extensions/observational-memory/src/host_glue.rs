@@ -123,13 +123,11 @@ pub async fn resolve_memory_model(
     }
 }
 
-/// Bound on one worker completion; upstream has no config key for it.
-pub const COMPLETION_TIMEOUT: Duration = Duration::from_secs(300);
-
 /// `llm.complete` on the memory model.
 pub struct HostCompleter {
     pub host: Host,
     pub request: LlmRequest,
+    pub timeout: Duration,
 }
 
 impl HostCompleter {
@@ -142,7 +140,11 @@ impl HostCompleter {
         if model.reasoning && config.thinking() != "off" {
             request = request.reasoning(config.thinking());
         }
-        Self { host, request }
+        Self {
+            host,
+            request,
+            timeout: Duration::from_secs(config.completion_timeout_seconds),
+        }
     }
 }
 
@@ -150,13 +152,13 @@ impl Completer for HostCompleter {
     async fn complete(&self, system: &str, prompt: &str) -> Result<String, String> {
         let mut request = self.request.clone().system(system);
         request.prompt = Some(prompt.to_owned());
-        match tokio::time::timeout(COMPLETION_TIMEOUT, self.host.complete(request)).await {
+        match tokio::time::timeout(self.timeout, self.host.complete(request)).await {
             Ok(result) => result
                 .map(|response| response.text)
                 .map_err(|error| error.message().to_owned()),
             Err(_) => Err(format!(
                 "llm.complete timed out after {} s",
-                COMPLETION_TIMEOUT.as_secs()
+                self.timeout.as_secs()
             )),
         }
     }

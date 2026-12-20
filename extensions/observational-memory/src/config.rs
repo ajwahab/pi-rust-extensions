@@ -8,6 +8,7 @@ pub const OBSERVER_CHUNK_FALLBACK_MAX_TOKENS: u64 = 60_000;
 pub const OBSERVER_CHUNK_MIN_TOKENS: u64 = 256;
 pub const OBSERVER_CHUNK_CONTEXT_RATIO: f64 = 0.2;
 pub const THINKING_LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+pub const DEFAULT_COMPLETION_TIMEOUT_SECONDS: u64 = 300;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConfiguredModel {
@@ -33,6 +34,7 @@ pub struct Config {
     pub show_worker_notifications: bool,
     pub passive: bool,
     pub debug_log: bool,
+    pub completion_timeout_seconds: u64,
 }
 
 impl Default for Config {
@@ -52,6 +54,7 @@ impl Default for Config {
             show_worker_notifications: true,
             passive: false,
             debug_log: false,
+            completion_timeout_seconds: DEFAULT_COMPLETION_TIMEOUT_SECONDS,
         }
     }
 }
@@ -144,6 +147,9 @@ fn apply(config: &mut Config, target: &mut Option<u64>, source: &Map<String, Val
     }
     if let Some(v) = bool_of("debugLog") {
         config.debug_log = v;
+    }
+    if let Some(v) = int("completionTimeout") {
+        config.completion_timeout_seconds = v;
     }
     if let Some(model) = normalize_model(source.get("model")) {
         config.model = Some(model);
