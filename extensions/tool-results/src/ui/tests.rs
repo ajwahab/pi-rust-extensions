@@ -200,3 +200,37 @@ fn clamp_keeps_the_selection_in_range() {
     view.clamp(&config, 0);
     assert_eq!(view.selected, 2);
 }
+
+#[test]
+fn store_path_renders_and_edits_as_text() {
+    let config = Config::from_value(&json!({ "storePath": "$XDG_RUNTIME_DIR/store" }));
+    let mut view = View::new();
+    view.selected = field_index("storePath");
+    assert_eq!(
+        view.key(&Key::Enter, &config, 0),
+        Action::EditText {
+            rule: None,
+            key: "storePath"
+        }
+    );
+    assert_eq!(view.key(&Key::Right, &config, 0), Action::Redraw);
+    let plain: Vec<String> = view
+        .render(
+            &Inputs {
+                config: &config,
+                stats: &Stats::default(),
+                note: None,
+            },
+            120,
+            None,
+        )
+        .iter()
+        .map(|l| pi_ext_sdk::style::strip(l))
+        .collect();
+    assert!(
+        plain
+            .iter()
+            .any(|l| l.contains("Store path") && l.contains("$XDG_RUNTIME_DIR/store")),
+        "{plain:?}"
+    );
+}

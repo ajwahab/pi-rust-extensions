@@ -124,6 +124,7 @@ pub enum Kind {
     /// A number with its minimum.
     Num(usize),
     Choice(&'static [&'static str]),
+    Text,
 }
 
 /// One editable key. `global` keys exist only at the top level of the file.
@@ -213,6 +214,11 @@ pub const FIELDS: &[Field] = &[
         "keepWhileSessionExists",
         "  Keep while the session file exists",
         Kind::Bool,
+    ),
+    global(
+        "storePath",
+        "Store path (absolute, or relative to the agent dir)",
+        Kind::Text,
     ),
 ];
 
@@ -342,6 +348,8 @@ pub struct Config {
     pub retention_days: usize,
     pub retention_max_mb: usize,
     pub keep_while_session_exists: bool,
+    /// `storePath`: an alternative storage directory, absolute or relative to the agent dir.
+    pub store_path: Option<String>,
     pub rules: Vec<Rule>,
 }
 
@@ -416,6 +424,12 @@ impl Config {
             retention_days: num("retentionDays", 30),
             retention_max_mb: num("retentionMaxMb", 1024),
             keep_while_session_exists: flag("keepWhileSessionExists", true),
+            store_path: root
+                .get("storePath")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
             rules,
         }
     }
@@ -451,6 +465,7 @@ impl Config {
             "retentionDays" => json!(self.retention_days),
             "retentionMaxMb" => json!(self.retention_max_mb),
             "keepWhileSessionExists" => json!(self.keep_while_session_exists),
+            "storePath" => json!(self.store_path.as_deref().unwrap_or_default()),
             _ => self.base.get(key),
         }
     }

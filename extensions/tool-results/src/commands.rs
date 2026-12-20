@@ -39,7 +39,16 @@ pub fn status_text(config: &Config) -> String {
         }
     )];
     for field in FIELDS {
-        out.push(format!("  {}: {}", field.key, config.get(field.key)));
+        let shown = if field.key == "storePath" {
+            config
+                .store_path
+                .as_deref()
+                .unwrap_or("<default store>")
+                .to_owned()
+        } else {
+            config.get(field.key).to_string()
+        };
+        out.push(format!("  {}: {}", field.key, shown));
     }
     if config.rules.is_empty() {
         out.push("Rules: none".into());
@@ -111,12 +120,13 @@ pub fn preview_text(stats: &Stats) -> String {
 pub async fn run(state: Shared, args: String, ctx: CommandCtx) -> Result<()> {
     let host = ctx.host();
     reload(&state, host, ctx.snapshot()).await;
+    let config = lock(&state).config.clone();
     let text = match args.trim() {
         "" if host.has_ui() => return ui::run::open(state, &ctx).await,
         "" | "status" => status_text(&lock(&state).config),
         "preview" => preview_text(&lock(&state).stats),
         "stats" => stats_text(&lock(&state).stats),
-        "list" => list_text(&store_of(host)),
+        "list" => list_text(&store_of(host, &config)),
         "purge" => "tool-results: use purge session, purge all, or purge <result_id>.".into(),
         other if other.starts_with("purge ") => {
             let what = other["purge ".len()..].trim();
@@ -126,7 +136,7 @@ pub async fn run(state: Shared, args: String, ctx: CommandCtx) -> Result<()> {
                     return host.notify_info("tool-results: nothing removed.").await;
                 }
             }
-            let removed = purge(&store_of(host), what, ctx.snapshot());
+            let removed = purge(&store_of(host, &config), what, ctx.snapshot());
             format!(
                 "tool-results: removed {} stored results.",
                 group(removed.len())

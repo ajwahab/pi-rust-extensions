@@ -181,3 +181,24 @@ async fn retention_runs_at_startup() {
     assert_eq!(store.load("tr-old"), None);
     assert_eq!(store.load("tr-fresh").as_deref(), Some("from today"));
 }
+
+#[tokio::test]
+async fn results_land_in_the_configured_store_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let alt = dir.path().join("elsewhere");
+    std::fs::create_dir_all(dir.path().join("ext")).unwrap();
+    std::fs::write(
+        dir.path().join("ext/tool-results.json"),
+        format!("{{\n  \"storePath\": \"{}\"\n}}", alt.display()),
+    )
+    .unwrap();
+    let mut run = Run::start(dir.path(), "s-alt", &[]).await;
+    let (id, _) = store_big(&mut run, "call_alt").await;
+    assert!(alt.join(format!("{id}.txt")).is_file());
+    assert!(alt.join(format!("{id}.json")).is_file());
+    assert!(
+        !dir.path()
+            .join(format!("ext/tool-results/store/{id}.txt"))
+            .is_file()
+    );
+}

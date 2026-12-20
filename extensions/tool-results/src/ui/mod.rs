@@ -38,6 +38,10 @@ pub enum Action {
         rule: Option<String>,
         key: &'static str,
     },
+    EditText {
+        rule: Option<String>,
+        key: &'static str,
+    },
     AddRule,
     RemoveRule(String),
     ResetStats,
@@ -96,7 +100,7 @@ fn cycle(
     let mut steps: Vec<Option<Value>> = match field.kind {
         Kind::Bool => vec![Some(json!(true)), Some(json!(false))],
         Kind::Choice(choices) => choices.iter().map(|c| Some(json!(c))).collect(),
-        Kind::Num(_) => return None,
+        Kind::Num(_) | Kind::Text => return None,
     };
     if inherit {
         steps.insert(0, None);
@@ -206,7 +210,13 @@ impl View {
                         key: field.key,
                         value,
                     },
-                    None if *key == Key::Enter => Action::EditNumber {
+                    None if *key == Key::Enter && matches!(field.kind, Kind::Num(_)) => {
+                        Action::EditNumber {
+                            rule: None,
+                            key: field.key,
+                        }
+                    }
+                    None if *key == Key::Enter && field.kind == Kind::Text => Action::EditText {
                         rule: None,
                         key: field.key,
                     },

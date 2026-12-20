@@ -64,7 +64,9 @@ pub(crate) async fn open(state: Shared, ctx: &CommandCtx) -> Result<()> {
                     match view.key(&key, &config, tools) {
                         Action::Close => break Next::Close,
                         Action::Redraw => {}
-                        action @ (Action::EditNumber { .. } | Action::AddRule) => {
+                        action @ (Action::EditNumber { .. }
+                        | Action::EditText { .. }
+                        | Action::AddRule) => {
                             break Next::Dialog(action);
                         }
                         action => view.status = Some(apply(&state, ctx, action, None).await),
@@ -119,6 +121,34 @@ async fn ask(state: &Shared, host: &Host, action: &Action) -> Result<Option<Stri
             };
             host.input_with(&title, options).await
         }
+        Action::EditText { rule, key } => {
+            let label = field_def(key).map_or(*key, |f| f.label.trim());
+            let current = {
+                let config = &lock(state).config;
+                match rule {
+                    Some(pattern) => {
+                        let (user, builtin) = rule_overrides(config, pattern);
+                        user.get(*key)
+                            .or(builtin.get(*key))
+                            .map(|v| v.as_str().unwrap_or_default().to_owned())
+                    }
+                    None => config
+                        .get(key)
+                        .as_str()
+                        .map(str::to_owned)
+                        .filter(|s| !s.is_empty()),
+                }
+            };
+            let title = match rule {
+                Some(pattern) => format!("{label} for {pattern} (empty inherits)"),
+                None => format!("{label} ($VAR and ${{VAR}} expand)"),
+            };
+            let options = InputOptions {
+                prefill: current,
+                ..InputOptions::default()
+            };
+            host.input_with(&title, options).await
+        }
         Action::AddRule => {
             host.input(
                 "Tool name or glob, for example mcp__* or bash",
@@ -154,6 +184,19 @@ async fn apply(state: &Shared, ctx: &CommandCtx, action: Action, answer: Option<
             let shown = value
                 .as_ref()
                 .map_or("inherit".to_owned(), Value::to_string);
+            files::edit(&path, rule.as_deref(), key, value).map(|()| format!("{key}: {shown}"))
+        }
+        Action::EditText { rule, key } => {
+            let text = answer.unwrap_or_default();
+            let text = text.trim();
+            let value = if text.is_empty() {
+                None
+            } else {
+                Some(json!(text))
+            };
+            let shown = value.as_ref().map_or("default".to_owned(), |v| {
+                v.as_str().unwrap_or_default().to_owned()
+            });
             files::edit(&path, rule.as_deref(), key, value).map(|()| format!("{key}: {shown}"))
         }
         Action::AddRule => {

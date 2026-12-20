@@ -10,8 +10,8 @@ use crate::pipeline::{self, GET_TOOL};
 use crate::store::{self, Meta, Store};
 use crate::{Shared, lock, retrieve, stats};
 
-pub(crate) fn store_of(host: &Host) -> Store {
-    Store::new(store::root(&host.agent_dir()))
+pub(crate) fn store_of(host: &Host, config: &crate::config::Config) -> Store {
+    Store::new(store::dir(&host.agent_dir(), config.store_path.as_deref()))
 }
 
 fn texts(content: &[Value]) -> Vec<&str> {
@@ -37,7 +37,7 @@ pub(crate) async fn tool_result(state: Shared, ev: EventCtx) -> Result<EventRepl
     let raw = texts(&event.content).join("\n");
     let size = raw.chars().count();
     let id = store::result_id(&event.tool_call_id, &store::hash(&raw));
-    let store = store_of(ev.host());
+    let store = store_of(ev.host(), &config);
     let snapshot = ev.snapshot().clone();
     let (content, dry) = (event.content.clone(), config.dry_run);
     let (tool, call) = (event.tool_name.clone(), event.tool_call_id.clone());
@@ -104,8 +104,12 @@ fn find_record(value: &Value, id: &str) -> Option<Value> {
 }
 
 /// The stored text of `id`, else the copy in the session file (`embedOriginal`), else why not.
-async fn lookup(host: &Host, id: &str) -> std::result::Result<String, String> {
-    let store = store_of(host);
+async fn lookup(
+    host: &Host,
+    config: &crate::config::Config,
+    id: &str,
+) -> std::result::Result<String, String> {
+    let store = store_of(host, config);
     let key = id.to_owned();
     let text = tokio::task::spawn_blocking(move || store.load(&key))
         .await
@@ -136,7 +140,7 @@ pub(crate) async fn get_tool(
 ) -> Result<ToolResult> {
     let config = lock(&state).config.clone();
     let id = args.result_id.trim().to_owned();
-    let text = match lookup(ctx.host(), &id).await {
+    let text = match lookup(ctx.host(), &config, &id).await {
         Ok(text) => text,
         Err(why) => return Ok(ToolResult::error(why)),
     };
@@ -168,13 +172,17 @@ pub(crate) async fn get_tool(
 }
 
 /// `render.toolResultExpanded`: the full text of a changed result, for the TUI only.
-pub(crate) async fn expanded(req: ToolResultRender, host: Host) -> Result<Option<Vec<String>>> {
+pub(crate) async fn expanded(
+    state: Shared,
+    req: ToolResultRender,
+    host: Host,
+) -> Result<Option<Vec<String>>> {
     let record = &req.result["details"][DETAILS_KEY];
     let id = record["resultId"].as_str().unwrap_or_default().to_owned();
     if let Some(text) = record["original"].as_str() {
         return Ok(Some(expand::view(&id, Some(text), req.width)));
     }
-    let store = store_of(&host);
+    let store = store_of(&host, &lock(&state).config);
     let key = id.clone();
     let text = tokio::task::spawn_blocking(move || store.load(&key))
         .await

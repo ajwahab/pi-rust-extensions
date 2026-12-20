@@ -84,3 +84,40 @@ fn a_text_without_its_record_is_not_a_stored_result() {
     assert_eq!(store.load("tr-9"), None);
     assert!(store.list().is_empty());
 }
+
+#[test]
+fn dir_uses_the_configured_path() {
+    let tmp = tempfile::tempdir().unwrap();
+    assert_eq!(dir(tmp.path(), None), root(tmp.path()));
+    assert_eq!(dir(tmp.path(), Some("  ")), root(tmp.path()));
+    assert_eq!(
+        dir(tmp.path(), Some("/tmp/ext/tool-results/store")),
+        std::path::PathBuf::from("/tmp/ext/tool-results/store")
+    );
+    assert_eq!(
+        dir(tmp.path(), Some("alt/store")),
+        tmp.path().join("alt/store")
+    );
+}
+
+#[test]
+fn dir_expands_env_vars() {
+    let home = std::env::var("HOME").unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    assert_eq!(
+        dir(tmp.path(), Some("$HOME/store")),
+        std::path::PathBuf::from(&home).join("store")
+    );
+    assert_eq!(
+        dir(tmp.path(), Some("${HOME}/store")),
+        std::path::PathBuf::from(&home).join("store")
+    );
+    assert_eq!(
+        dir(tmp.path(), Some("$HOME/store/deep")),
+        std::path::PathBuf::from(&home).join("store/deep")
+    );
+    assert_eq!(
+        dir(tmp.path(), Some("$DEFINITELY_UNSET_STORE_VAR_X/store")),
+        tmp.path().join("$DEFINITELY_UNSET_STORE_VAR_X/store")
+    );
+}

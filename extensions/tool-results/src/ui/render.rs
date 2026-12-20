@@ -31,6 +31,8 @@ fn value_text(field: &Field, value: &Value) -> String {
         (Kind::Bool, Value::Bool(true)) => style::fg(Color::Green, "on"),
         (Kind::Bool, Value::Bool(false)) => style::fg(Color::Red, "off"),
         (Kind::Num(_), Value::Number(n)) => group(n.as_u64().unwrap_or(0) as usize),
+        (Kind::Text, Value::String(s)) if s.is_empty() => muted("(default store)"),
+        (Kind::Text, Value::String(s)) => accent(s),
         (_, Value::String(s)) => accent(s),
         (_, other) => other.to_string(),
     }

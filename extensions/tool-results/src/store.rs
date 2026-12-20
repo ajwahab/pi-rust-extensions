@@ -15,6 +15,74 @@ pub fn root(agent_dir: &Path) -> PathBuf {
     agent_dir.join("ext").join(NAME).join("store")
 }
 
+/// Expands `$VAR` and `${VAR}` from the process environment; unknown tokens are left literal.
+pub fn expand_env(text: &str) -> String {
+    if !text.contains('$') {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find('$') {
+        out.push_str(&rest[..start]);
+        rest = &rest[start + 1..];
+        if let Some(brace) = rest.strip_prefix('{') {
+            match brace.find('}') {
+                Some(end) => {
+                    let name = &brace[..end];
+                    let valid = !name.is_empty()
+                        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+                    match valid.then(|| std::env::var(name).ok()).flatten() {
+                        Some(value) => out.push_str(&value),
+                        None => out.push_str(&format!("${{{name}}}")),
+                    }
+                    rest = &brace[end + 1..];
+                }
+                None => {
+                    out.push_str("${");
+                    rest = brace;
+                }
+            }
+            continue;
+        }
+        let len = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .count();
+        let (name, tail) = (&rest[..len], &rest[len..]);
+        match std::env::var(name).ok().filter(|_| len > 0) {
+            Some(value) => out.push_str(&value),
+            None if len > 0 => {
+                out.push('$');
+                out.push_str(name);
+            }
+            None => out.push('$'),
+        }
+        rest = tail;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The directory results are kept in: the configured path, or the default store.
+pub fn dir(agent_dir: &Path, configured: Option<&str>) -> PathBuf {
+    let configured = configured.map(str::trim).filter(|s| !s.is_empty());
+    match configured {
+        Some(text) => {
+            let expanded = expand_env(text).trim().to_owned();
+            if expanded.is_empty() {
+                return root(agent_dir);
+            }
+            let path = PathBuf::from(expanded);
+            if path.is_absolute() {
+                path
+            } else {
+                agent_dir.join(path)
+            }
+        }
+        None => root(agent_dir),
+    }
+}
+
 pub fn hash(text: &str) -> String {
     let digest = Sha256::digest(text.as_bytes());
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();

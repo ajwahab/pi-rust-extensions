@@ -97,3 +97,18 @@ fn files_load_save_and_merge() {
     std::fs::write(&global, "{ nope").unwrap();
     assert_eq!(files::read_file(&global), Some(json!({})));
 }
+
+#[test]
+fn store_path_parses() {
+    let config = Config::from_value(&json!({ "storePath": "/tmp/store" }));
+    assert_eq!(config.store_path.as_deref(), Some("/tmp/store"));
+    assert_eq!(Config::default().store_path, None);
+    assert_eq!(
+        Config::from_value(&json!({ "storePath": "   " })).store_path,
+        None
+    );
+    assert_eq!(
+        Config::from_value(&json!({ "storePath": 3 })).store_path,
+        None
+    );
+}

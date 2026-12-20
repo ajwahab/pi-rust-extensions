@@ -98,7 +98,7 @@ async fn session_start(state: Shared, ev: EventCtx) -> Result<EventReply> {
         }
         session.config.retention()
     };
-    let store = results::store_of(&host);
+    let store = results::store_of(&host, &lock(&state).config);
     tokio::task::spawn_blocking(move || {
         let swept = retention::sweep(&store, policy, store::now_secs());
         if !swept.removed.is_empty() {
@@ -120,7 +120,8 @@ async fn session_shutdown(state: Shared, ev: EventCtx) -> Result<EventReply> {
 
 pub fn extension() -> Extension {
     let state: Shared = Arc::default();
-    let (s1, s2, s3, s4, s5) = (
+    let (s1, s2, s3, s4, s5, s6) = (
+        state.clone(),
         state.clone(),
         state.clone(),
         state.clone(),
@@ -134,7 +135,9 @@ pub fn extension() -> Extension {
         .tool(retrieve::spec(), move |args, ctx| {
             results::get_tool(s4.clone(), args, ctx)
         })
-        .tool_result_expander(DETAILS_KEY, DEFAULT_HEIGHT, results::expanded)
+        .tool_result_expander(DETAILS_KEY, DEFAULT_HEIGHT, move |req, host| {
+            results::expanded(s6.clone(), req, host)
+        })
         .command(
             NAME,
             "Tool result shrinking: settings, rules, and stats (status, preview, stats, list, purge, reset)",

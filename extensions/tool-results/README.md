@@ -50,7 +50,7 @@ Rules that always apply:
 
 ## Stored results
 
-Each changed result is stored in `<agentDir>/ext/tool-results/store/` as `<id>.txt` (the full text after steps 1 to 3) and `<id>.json` (tool, tool call id, session id and file, size, SHA-256, time). The id comes from the tool call id and the hash of the result, so a lookup needs only the id. Results therefore keep working after a resume, a fork (which gets a new session id), `/tree` navigation, a pi restart, and `/reload`. With `expandOriginal` and `embedOriginal` both off, only truncated results and results with elided parts are stored.
+Each changed result is stored in `<agentDir>/ext/tool-results/store/` (or `storePath` when it is set) as `<id>.txt` (the full text after steps 1 to 3) and `<id>.json` (tool, tool call id, session id and file, size, SHA-256, time). The id comes from the tool call id and the hash of the result, so a lookup needs only the id. Results therefore keep working after a resume, a fork (which gets a new session id), `/tree` navigation, a pi restart, and `/reload`. With `expandOriginal` and `embedOriginal` both off, only truncated results and results with elided parts are stored.
 
 The record `details.toolResults` of the result (`resultId`, `chars`, `lines`, `hash`) goes into the session file. When the store no longer has a result, `tool_result_get` finds the record and says that the retention policy or a purge removed it. Files are written to a temporary file, synced, and renamed, and a result counts only once its `<id>.json` exists, so a crash never leaves a half-written result.
 
@@ -110,6 +110,7 @@ The panel has 3 tabs. **Settings** has a row for each key: `←` `→` or space 
 | `retentionDays` | `30` | Days to keep stored results; `0` keeps them. Global only. |
 | `retentionMaxMb` | `1024` | Size limit of the store in MB; `0` sets none. Global only. |
 | `keepWhileSessionExists` | `true` | Results of an existing session file skip `retentionDays`. Global only. |
+| `storePath` | `(default store)` | Directory for stored results: absolute, or relative to the agent dir. `$VAR` and `${VAR}` expand from the environment (unknown tokens stay literal). Global only. |
 | `tools` | `{}` | Per-tool rules: a tool name or glob (`*`, `?`) and the keys it sets. |
 
 Rules apply in file order after the global keys, and later rules win. The built-in rule for `read` turns off every text step and `json`, because the model edits file text by exact match. Only the storage of large results applies to `read`.
