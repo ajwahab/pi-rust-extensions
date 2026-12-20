@@ -9,7 +9,7 @@ use crate::api::Endpoint;
 use crate::config::{Api, Choice, Legacy, Loaded, global_path};
 use crate::context::{available_supported, current_model, find_model, model_auth};
 use crate::format::{error_result, exception_result};
-use crate::keys::api_key;
+use crate::keys::{api_key, broken_path};
 use crate::model::{SUPPORTED_PROVIDERS, SearchModel, Target};
 
 pub enum Plan {
@@ -39,6 +39,25 @@ fn first_keyed(agent_dir: &Path, loaded: &Loaded, fetch: bool) -> Option<Endpoin
         .find_map(|api| endpoint(agent_dir, loaded, api))
 }
 
+fn broken_key_plan(api: Api, path: &str) -> Plan {
+    let text = format!(
+        "Failed: The {} key file {} is missing or empty. Fix it or run /web-search to store a key.",
+        api.label(),
+        path
+    );
+    Plan::Fail(error_result(
+        &text,
+        json!({ "error": "broken_key_file", "provider": api.id(), "path": path }),
+    ))
+}
+
+fn broken_key(agent_dir: &Path, fetch: bool) -> Option<(Api, String)> {
+    Api::ALL
+        .into_iter()
+        .filter(|api| !fetch || api.fetches_urls())
+        .find_map(|api| broken_path(agent_dir, api).map(|path| (api, path)))
+}
+
 fn missing_key(api: Api) -> Plan {
     let text = format!(
         "Failed: No {} API key. Set {} or run /web-search to store a key.",
@@ -61,6 +80,9 @@ fn invalid_config(path: &Path, error: &str) -> Plan {
 }
 
 fn api_plan(agent_dir: &Path, loaded: &Loaded, api: Api) -> Plan {
+    if let Some(path) = broken_path(agent_dir, api) {
+        return broken_key_plan(api, &path);
+    }
     endpoint(agent_dir, loaded, api).map_or_else(|| missing_key(api), Plan::Api)
 }
 
@@ -199,7 +221,12 @@ pub async fn web_search(host: &Host, snapshot: &Snapshot, loaded: &Loaded) -> Pl
                     Some(model) if model.kind() != crate::model::Kind::Unsupported => {
                         target(host, snapshot, model).await
                     }
-                    _ => Plan::Api(endpoint),
+                    _ => {
+                        if let Some((api, path)) = broken_key(&agent_dir, false) {
+                            return broken_key_plan(api, &path);
+                        }
+                        Plan::Api(endpoint)
+                    }
                 },
                 (explicit, _) => {
                     native_search(host, snapshot, loaded, if explicit { "" } else { KEY_HINT })
@@ -240,7 +267,12 @@ pub async fn url_context(host: &Host, snapshot: &Snapshot, loaded: &Loaded) -> P
         Some(model) if model.supports_url_context() => target(host, snapshot, model).await,
         None if choice == Choice::Native => unsupported_current(host, None, "").await,
         model => match (choice, first_keyed(&agent_dir, loaded, true)) {
-            (Choice::Auto, Some(endpoint)) => Plan::Api(endpoint),
+            (Choice::Auto, Some(endpoint)) => {
+                if let Some((api, path)) = broken_key(&agent_dir, true) {
+                    return broken_key_plan(api, &path);
+                }
+                Plan::Api(endpoint)
+            }
             _ => unsupported_url_context(
                 model.as_ref(),
                 model.as_ref().map_or("unknown", |m| m.kind().id()),

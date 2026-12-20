@@ -23,12 +23,49 @@ pub enum KeySource {
     Env,
 }
 
+/// How a stored value resolves: a key, absent, or a `file://` path that
+/// cannot be read.
+pub enum StoredKey {
+    Key(String),
+    Missing,
+    Broken(String),
+}
+
+fn stored_key(agent_dir: &Path, api: Api) -> StoredKey {
+    let Some(value) = stored(agent_dir).remove(api.id()) else {
+        return StoredKey::Missing;
+    };
+    let value = value.trim();
+    if value.is_empty() {
+        return StoredKey::Missing;
+    }
+    let Some(path) = value.strip_prefix("file://") else {
+        return StoredKey::Key(value.to_owned());
+    };
+    match std::fs::read_to_string(path) {
+        Ok(text) => {
+            let key = text.trim();
+            if key.is_empty() {
+                StoredKey::Broken(path.to_owned())
+            } else {
+                StoredKey::Key(key.to_owned())
+            }
+        }
+        Err(_) => StoredKey::Broken(path.to_owned()),
+    }
+}
+
+/// The `file://` path that could not be read, for display and error reporting.
+pub fn broken_path(agent_dir: &Path, api: Api) -> Option<String> {
+    match stored_key(agent_dir, api) {
+        StoredKey::Broken(path) => Some(path),
+        _ => None,
+    }
+}
+
 /// The stored key, else the provider env var.
 pub fn api_key(agent_dir: &Path, api: Api) -> Option<(String, KeySource)> {
-    let stored = stored(agent_dir)
-        .remove(api.id())
-        .filter(|key| !key.trim().is_empty());
-    if let Some(key) = stored {
+    if let StoredKey::Key(key) = stored_key(agent_dir, api) {
         return Some((key, KeySource::Stored));
     }
     let env = std::env::var(api.env())

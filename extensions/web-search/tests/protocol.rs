@@ -231,3 +231,33 @@ async fn command_stores_api_key_with_private_mode() {
     }
     host.finish().await;
 }
+
+#[tokio::test]
+async fn web_search_reports_broken_key_file() {
+    let (agent, cwd) = (TempDir::new(), TempDir::new());
+    agent.write(
+        "ext/web-search.json",
+        &json!({ "defaultProvider": "exa" }),
+    );
+    agent.write(
+        "ext/web-search/keys.json",
+        &json!({ "exa": "file:///tmp/pi-ext-web-search-no-such-key.txt" }),
+    );
+    let mut host = started(&agent, &cwd).await;
+    host.request(
+        1,
+        "tool.execute",
+        execute("web_search", json!({ "query": "q" }), &cwd),
+    )
+    .await;
+    let response = host.expect_response(1).await;
+    let result = &response["result"];
+    assert_eq!(result["details"]["error"], "broken_key_file");
+    assert_eq!(
+        result["details"]["path"],
+        "/tmp/pi-ext-web-search-no-such-key.txt"
+    );
+    assert_eq!(result["details"]["provider"], "exa");
+    assert!(result["content"][0]["text"].as_str().unwrap().contains("pi-ext-web-search-no-such-key.txt"));
+    host.finish().await;
+}

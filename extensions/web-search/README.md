@@ -95,7 +95,7 @@ A project config can send requests and keys to a different host. Thus the extens
 
 ### API keys
 
-The extension uses the key in `keys.json`. If there is no key in the file, it uses the environment variable:
+The extension uses the key in `keys.json`. A stored value with the prefix `file://` is the path to a file containing the key; the file is read on each call and the trimmed content is the key. Anything else is the key itself. If there is no key in the file, it uses the environment variable:
 
 | Provider | Variable |
 | --- | --- |

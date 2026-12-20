@@ -6,7 +6,7 @@ use pi_ext_sdk::prelude::*;
 
 use crate::config::{Api, Choice, Loaded, global_path, project_path, update_file};
 use crate::context::load_config;
-use crate::keys::{KeySource, api_key, keys_path, mask, set_key};
+use crate::keys::{KeySource, api_key, broken_path, keys_path, mask, set_key};
 use crate::toolsync::{Shared, sync};
 
 const CHOICES: [&str; 6] = ["auto", "native", "exa", "firecrawl", "brave", "tavily"];
@@ -17,6 +17,9 @@ async fn pick(host: &Host, title: &str, options: &[String]) -> Result<Option<usi
 }
 
 fn key_status(agent_dir: &std::path::Path, api: Api) -> String {
+    if let Some(path) = broken_path(agent_dir, api) {
+        return format!("broken file: {path}");
+    }
     match api_key(agent_dir, api) {
         Some((key, KeySource::Stored)) => format!("stored {}", mask(&key)),
         Some((_, KeySource::Env)) => format!("from {}", api.env()),

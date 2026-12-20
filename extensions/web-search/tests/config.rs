@@ -2,7 +2,7 @@ mod common;
 
 use common::TempDir;
 use pi_ext_web_search::config::{Api, Choice, Legacy, load, read_legacy, update_file};
-use pi_ext_web_search::keys::{KeySource, api_key, mask, set_key};
+use pi_ext_web_search::keys::{KeySource, api_key, broken_path, mask, set_key};
 use serde_json::json;
 
 #[test]
@@ -130,4 +130,40 @@ fn keys_store_and_remove() {
     assert_eq!(stored.trim(), "{}");
     assert_eq!(mask("abcdefghijkl"), "abcd...ijkl");
     assert_eq!(mask("short"), "*****");
+}
+
+#[test]
+fn keys_value_may_be_a_file_path() {
+    let agent = TempDir::new();
+    let file = agent.0.join("key.txt");
+    std::fs::write(&file, "file-key\n").unwrap();
+    set_key(&agent.0, Api::Exa, Some(format!("file://{}", file.display()).as_str())).unwrap();
+    assert_eq!(
+        api_key(&agent.0, Api::Exa),
+        Some(("file-key".to_owned(), KeySource::Stored))
+    );
+    set_key(&agent.0, Api::Tavily, Some("a/b/c")).unwrap();
+    assert_eq!(
+        api_key(&agent.0, Api::Tavily),
+        Some(("a/b/c".to_owned(), KeySource::Stored))
+    );
+}
+
+#[test]
+fn keys_broken_file_is_reported() {
+    let agent = TempDir::new();
+    let file = agent.0.join("key.txt");
+    let path = format!("file://{}", file.display());
+    set_key(&agent.0, Api::Exa, Some(&path)).unwrap();
+    assert_eq!(
+        broken_path(&agent.0, Api::Exa),
+        Some(file.display().to_string())
+    );
+    std::fs::write(&file, "  \n").unwrap();
+    assert_eq!(
+        broken_path(&agent.0, Api::Exa),
+        Some(file.display().to_string())
+    );
+    std::fs::write(&file, "file-key\n").unwrap();
+    assert_eq!(broken_path(&agent.0, Api::Exa), None);
 }
