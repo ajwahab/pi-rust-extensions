@@ -31,6 +31,46 @@ pub enum StoredKey {
     Broken(String),
 }
 
+fn expand_env_vars(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(idx) = rest.find('$') {
+        out.push_str(&rest[..idx]);
+        rest = &rest[idx + 1..];
+        if let Some(inner) = rest.strip_prefix('{') {
+            if let Some(end) = inner.find('}') {
+                let name = &inner[..end];
+                if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                    if let Ok(val) = std::env::var(name) {
+                        out.push_str(&val);
+                    }
+                    rest = &inner[end + 1..];
+                    continue;
+                }
+            }
+            out.push_str("${");
+            rest = inner;
+            continue;
+        }
+        let len = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .map(char::len_utf8)
+            .sum::<usize>();
+        if len == 0 {
+            out.push('$');
+        } else {
+            let name = &rest[..len];
+            if let Ok(val) = std::env::var(name) {
+                out.push_str(&val);
+            }
+            rest = &rest[len..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 fn stored_key(agent_dir: &Path, api: Api) -> StoredKey {
     let Some(value) = stored(agent_dir).remove(api.id()) else {
         return StoredKey::Missing;
@@ -40,18 +80,23 @@ fn stored_key(agent_dir: &Path, api: Api) -> StoredKey {
         return StoredKey::Missing;
     }
     let Some(path) = value.strip_prefix("file://") else {
-        return StoredKey::Key(value.to_owned());
+        let expanded = expand_env_vars(value);
+        if expanded.is_empty() {
+            return StoredKey::Missing;
+        }
+        return StoredKey::Key(expanded);
     };
-    match std::fs::read_to_string(path) {
+    let path = expand_env_vars(path);
+    match std::fs::read_to_string(&path) {
         Ok(text) => {
             let key = text.trim();
             if key.is_empty() {
-                StoredKey::Broken(path.to_owned())
+                StoredKey::Broken(path)
             } else {
                 StoredKey::Key(key.to_owned())
             }
         }
-        Err(_) => StoredKey::Broken(path.to_owned()),
+        Err(_) => StoredKey::Broken(path),
     }
 }
 
