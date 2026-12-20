@@ -27,7 +27,7 @@ fn later_sources_win_per_key_and_invalid_values_are_ignored() {
     let settings = json!({ "observeAfterTokens": -3, "passive": false, "compactAfterTokensMode": "ratio",
         "observationsPoolMaxTokens": 8000, "observationsPoolTargetTokens": 9000 });
     let config = merge(&[global, Value::Null, project, settings,
-        json!({ "completionTimeout": 45 }), json!({ "completionTimeout": 0 })], None);
+        json!({ "completionTimeout": 45 })], None);
     assert_eq!(config.observe_after_tokens, 6000);
     assert_eq!(config.reflect_after_tokens, 7000);
     assert!(!config.passive);
@@ -41,6 +41,7 @@ fn later_sources_win_per_key_and_invalid_values_are_ignored() {
     );
     assert_eq!(config.thinking(), "minimal");
     assert_eq!(config.completion_timeout_seconds, 45);
+    assert_eq!(merge(&[json!({ "completionTimeout": 0 })], None).completion_timeout_seconds, 300);
 
     let valid_target = merge(
         &[json!({ "observationsPoolTargetTokens": 3000 })],
