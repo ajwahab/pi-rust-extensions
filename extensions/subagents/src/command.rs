@@ -48,6 +48,7 @@ pub struct ChildInput<'a> {
 
 /// Model: call override, else agent model, else the parent model. Thinking follows the same
 /// order; a model set by the agent or the call does not take the parent's thinking level.
+/// An inherited thinking mode becomes its effort.
 pub fn resolve_model(
     agent: &AgentDef,
     parent: &Inherit,
@@ -62,9 +63,20 @@ pub fn resolve_model(
         Some(model) => (Some(model), own_thinking),
         None => (
             parent.model.clone(),
-            own_thinking.or_else(|| parent.thinking.clone()),
+            own_thinking.or_else(|| parent.thinking.as_deref().map(inherited_effort)),
         ),
     }
+}
+
+/// A child that inherited `ultra` or `ultracode` would orchestrate again, and one that inherited
+/// `persistent` would run a 24-hour turn, so it gets the effort of the mode.
+fn inherited_effort(level: &str) -> String {
+    match level {
+        "ultra" | "ultracode" => "xhigh",
+        "persistent" => "max",
+        other => other,
+    }
+    .to_owned()
 }
 
 pub fn build(input: ChildInput<'_>) -> ChildSpec {

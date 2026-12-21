@@ -76,7 +76,7 @@ pub fn build(program: &Path, cwd: &Path, req: Request<'_>) -> Result<Launch, Str
             scope
                 .thinking
                 .clone()
-                .or(req.parent_thinking.map(str::to_owned)),
+                .or(req.parent_thinking.map(inherited_effort)),
         ),
     };
     if let Some(model) = &model {
@@ -138,6 +138,17 @@ pub fn build(program: &Path, cwd: &Path, req: Request<'_>) -> Result<Launch, Str
         cwd: cwd.to_owned(),
         model,
     })
+}
+
+/// A step that inherited `ultra` or `ultracode` would orchestrate again, and one that inherited
+/// `persistent` would run a 24-hour turn, so it gets the effort of the mode.
+fn inherited_effort(level: &str) -> String {
+    match level {
+        "ultra" | "ultracode" => "xhigh",
+        "persistent" => "max",
+        other => other,
+    }
+    .to_owned()
 }
 
 fn tool_args(scope: &Scope, catalog: &Catalog, memory: bool, args: &mut Vec<String>) {
@@ -330,6 +341,40 @@ mod tests {
         let out = launch(&own, &Catalog::default(), &[], false).unwrap();
         assert_eq!(after(&out.args, "--model"), Some("openai/gpt"));
         assert_eq!(after(&out.args, "--thinking"), None);
+    }
+
+    #[test]
+    fn inherited_thinking_modes_become_their_effort() {
+        let thinking = |scope: &Scope, parent: &str| {
+            let out = build(
+                Path::new("pi"),
+                Path::new("/work"),
+                Request {
+                    scope,
+                    parent_model: Some("anthropic/opus"),
+                    parent_thinking: Some(parent),
+                    catalog: &Catalog::default(),
+                    session: Path::new("/run/01-a.jsonl"),
+                    schema: Path::new("/run/report.schema.json"),
+                    task_skills: &[],
+                    memory: None,
+                    env: vec![],
+                    prompt: "do it",
+                },
+            )
+            .unwrap();
+            after(&out.args, "--thinking").map(str::to_owned)
+        };
+        let inherit = Scope::default();
+        assert_eq!(thinking(&inherit, "ultra").as_deref(), Some("xhigh"));
+        assert_eq!(thinking(&inherit, "ultracode").as_deref(), Some("xhigh"));
+        assert_eq!(thinking(&inherit, "persistent").as_deref(), Some("max"));
+        assert_eq!(thinking(&inherit, "high").as_deref(), Some("high"));
+        let own = Scope {
+            thinking: Some("ultra".into()),
+            ..Scope::default()
+        };
+        assert_eq!(thinking(&own, "persistent").as_deref(), Some("ultra"));
     }
 
     #[test]
