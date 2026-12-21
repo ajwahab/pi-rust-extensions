@@ -2,6 +2,13 @@
 
 All notable changes to pi-rust-extensions are documented here. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, breaking changes bump the minor version.
 
+## [0.5.29] - 2026-12-20
+
+### Added
+
+- **subagents,workflows:** accept the thinking modes as explicit levels ([f67dbb0](https://github.com/yannelli/pi-rust-extensions/commit/f67dbb013a4bbbf2dbcb24437f768a1548531ef4))
+- **subagents,workflows:** children inherit the effort of a thinking mode ([6a87850](https://github.com/yannelli/pi-rust-extensions/commit/6a87850efedcebf973e24af480a3531aba384505))
+
 ## [0.5.28] - 2026-11-25
 
 ### Added
