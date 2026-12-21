@@ -65,7 +65,7 @@ Both include the file format reference, `skills/format.md`.
 
 `<pi> --mode json -p --session <file> [--model <m>] [--thinking <t>] [--tools <list> | --no-tools] [--no-mcp] --exclude-tools workflow[,subagent][,mcp__<server>__*] [--no-skills --skill <path>...] --append-system-prompt <report guide and systemPrompt> --output-schema report.schema.json [--max-turns <n>] [--max-cost <usd>] -- <prompt>`, in the cwd of the session that started the run.
 
-- Model and thinking: the step's `agent`, else the workflow `agent`, else the model of the session that started the run. A step that inherits the session model also inherits its thinking level.
+- Model and thinking: the step's `agent`, else the workflow `agent`, else the model of the session that started the run. A step that inherits the session model also inherits its thinking level. An inherited thinking mode becomes its effort: `ultra` and `ultracode` become `xhigh`, and `persistent` becomes `max`; a thinking level that the step sets stays as it is.
 - The pi binary: `$PI_BIN`, else the pi that starts the run (the parent process of the extension, when its file name starts with `pi`), else `pi` on `PATH`. The run keeps the path in `run.json`.
 - The planner of a dynamic workflow is a `pi -p --no-session --no-tools --no-skills --no-context-files` run with the planner rules as the system prompt and `plan.schema.json` as the output schema.
 - Each agent run ends with the JSON report `{ status: done | continue | blocked, summary }`. `blocked`, a pi error, a run limit, or a missed `until` goal stops the workflow unless the task is `optional`. An answer that does not match the schema (exit code 4) counts as `done` with the last text as the summary.

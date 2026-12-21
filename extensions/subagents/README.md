@@ -30,7 +30,7 @@ These are the fields of the `pi-subagents` result, so Paseo links each `subagent
 
 `<pi> --mode json -p --session <run dir>/session.jsonl [--model <m>] [--thinking <t>] (--tools <list> | --no-tools | --exclude-tools subagent[,<disallowedTools>]) (--append-system-prompt | --system-prompt) <prompt> [--max-turns <n>] [extraArgs] -- <task>`, in the session cwd.
 
-- Model and thinking level: the call override, else the agent's `model`, else the parent session's current model. When neither the call nor the agent sets a model, the child also gets the parent's thinking level, unless the agent or call sets one.
+- Model and thinking level: the call override, else the agent's `model`, else the parent session's current model. When neither the call nor the agent sets a model, the child also gets the parent's thinking level, unless the agent or call sets one. An inherited thinking mode becomes its effort: `ultra` and `ultracode` become `xhigh`, and `persistent` becomes `max`; a thinking level that the agent or call sets stays as it is.
 - The pi binary: config `piBin`, else `$PI_BIN`, else the parent process when its file name starts with `pi`, else `pi` on `PATH`.
 - Env: `PI_TODO_SCOPE=<run id>`, `PI_SUBAGENT_RUN_ID=<run id>`, `PI_SUBAGENT_AGENT=<name>`, and with `messaging` on, `PI_SUBAGENT_PARENT=<parent session id>`. An agent with a `tools` list also gets `agent_message`.
 - Todo scopes: each child `todo` tool result is sent on the `pi.events` channel `todo:scope` as `{ scope, label, status, state }`, with `status` `running`, `completed`, `failed`, or `cancelled` and `state` the child's todo `details` (or `null`). The `todo` extension shows these scopes.

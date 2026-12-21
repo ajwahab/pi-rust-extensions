@@ -104,6 +104,55 @@ fn call_overrides_win() {
 }
 
 #[test]
+fn inherited_thinking_modes_become_their_effort() {
+    let thinking =
+        |agent: &pi_ext_subagents::agent::AgentDef, overrides: &Overrides, parent: &str| {
+            let spec = command::build(ChildInput {
+                agent,
+                task: "t",
+                run_id: "r",
+                session_file: Path::new("/s.jsonl"),
+                parent: &Inherit {
+                    model: Some("mock/parent".into()),
+                    thinking: Some(parent.into()),
+                },
+                overrides,
+                program: Path::new("pi"),
+                cwd: Path::new("/"),
+                extra_args: &[],
+                parent_address: None,
+            });
+            flag(&spec.args, "--thinking").map(str::to_owned)
+        };
+    let mut explore = builtin_agents().remove(0);
+    let none = Overrides::default();
+    assert_eq!(thinking(&explore, &none, "ultra").as_deref(), Some("xhigh"));
+    assert_eq!(
+        thinking(&explore, &none, "ultracode").as_deref(),
+        Some("xhigh")
+    );
+    assert_eq!(
+        thinking(&explore, &none, "persistent").as_deref(),
+        Some("max")
+    );
+    assert_eq!(thinking(&explore, &none, "high").as_deref(), Some("high"));
+
+    let call = Overrides {
+        model: None,
+        thinking: Some("ultra".into()),
+    };
+    assert_eq!(
+        thinking(&explore, &call, "persistent").as_deref(),
+        Some("ultra")
+    );
+    explore.thinking = Some("ultra".into());
+    assert_eq!(
+        thinking(&explore, &none, "persistent").as_deref(),
+        Some("ultra")
+    );
+}
+
+#[test]
 fn no_parent_model_passes_no_model_flag() {
     let explore = builtin_agents().remove(0);
     let spec = command::build(ChildInput {
