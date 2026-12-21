@@ -3,8 +3,18 @@
 use crate::agent::{AgentDef, Exposure, PromptMode};
 use crate::frontmatter::{FmValue, Frontmatter};
 
-pub const THINKING: [&str; 8] = [
-    "inherit", "off", "minimal", "low", "medium", "high", "xhigh", "max",
+pub const THINKING: [&str; 11] = [
+    "inherit",
+    "off",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+    "ultra",
+    "ultracode",
+    "persistent",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

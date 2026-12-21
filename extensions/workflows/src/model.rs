@@ -6,7 +6,19 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-pub const THINKING_LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+/// pi's thinking levels; `ultra`, `ultracode`, and `persistent` are the modes of pi-rust.
+pub const THINKING_LEVELS: [&str; 10] = [
+    "off",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+    "ultra",
+    "ultracode",
+    "persistent",
+];
 /// The model value that makes the run dialog ask for a model.
 pub const ASK: &str = "ask";
 
@@ -598,6 +610,19 @@ mod tests {
             problems.contains("step 2 (A): another step has the same name"),
             "{problems}"
         );
+    }
+
+    #[test]
+    fn thinking_modes_are_valid_levels() {
+        let workflow: Workflow = serde_json::from_value(json!({
+            "name": "ship",
+            "agent": { "thinking": "ultra" },
+            "steps": [{ "name": "a", "agent": { "thinking": "persistent",
+                "subagents": [{ "agent": "explore", "thinking": ["ultracode"] }] },
+                "tasks": [{ "prompt": "x" }] }]
+        }))
+        .unwrap();
+        assert_eq!(workflow.problems(), Vec::<String>::new());
     }
 
     #[test]

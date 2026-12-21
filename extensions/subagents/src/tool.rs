@@ -72,7 +72,7 @@ constraints. `tasks` run in parallel; `async: true` runs in the background and t
             "tasks": { "type": "array", "items": task },
             "async": { "type": "boolean" },
             "model": { "type": "string", "description": "provider/id" },
-            "thinking": { "type": "string", "description": "off|minimal|low|medium|high|xhigh|max" },
+            "thinking": { "type": "string", "description": "off|minimal|low|medium|high|xhigh|max|ultra|ultracode|persistent" },
             "cwd": { "type": "string" },
             "id": { "type": "string" }
         }
