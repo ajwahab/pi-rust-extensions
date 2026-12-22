@@ -1,10 +1,14 @@
+use std::collections::HashSet;
+
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::{Host, without_nulls};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::snapshot::Model;
+
+const CUSTOM_MESSAGE_IDS: &str = "session.findCustomMessageIds";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -94,6 +98,34 @@ impl Host {
 
     pub async fn entries(&self) -> Result<Vec<Value>> {
         self.call_list("session.getEntries", json!({})).await
+    }
+
+    /// Matches stored custom-message `details.id` across the entire session.
+    /// `None` means the host does not advertise the lookup; it is not an empty answer.
+    pub async fn find_custom_message_ids(
+        &self,
+        custom_type: &str,
+        ids: &[&str],
+    ) -> Result<Option<HashSet<String>>> {
+        if !self
+            .init()
+            .is_some_and(|init| init.has_feature(CUSTOM_MESSAGE_IDS))
+        {
+            return Ok(None);
+        }
+        let ids_param = json!({ "customType": custom_type, "ids": ids });
+        let reply: Vec<String> = self.call_as(CUSTOM_MESSAGE_IDS, ids_param).await?;
+        let mut requested: HashSet<_> = ids.iter().copied().collect();
+        let mut found = HashSet::new();
+        for id in reply {
+            if !requested.remove(id.as_str()) {
+                return Err(Error::msg(
+                    "Custom-message membership returned an unrequested or duplicate ID",
+                ));
+            }
+            found.insert(id);
+        }
+        Ok(Some(found))
     }
 
     /// Entries from the root to the leaf (or to `from_id`).

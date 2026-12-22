@@ -19,6 +19,7 @@ struct FakePi {
     session: RefCell<HashSet<String>>,
     sent: RefCell<Vec<String>>,
     reads: Cell<u32>,
+    unknown: Cell<bool>,
     idle_checks: Cell<u32>,
     fail_next: RefCell<Option<SendError>>,
 }
@@ -46,9 +47,16 @@ impl Pi for FakePi {
         self.idle.get()
     }
 
-    async fn saved(&self) -> Option<HashSet<String>> {
+    async fn saved(&self, ids: &[&str]) -> Option<HashSet<String>> {
         self.reads.set(self.reads.get() + 1);
-        Some(self.session.borrow().clone())
+        (!self.unknown.get()).then(|| {
+            let session = self.session.borrow();
+            ids.iter()
+                .copied()
+                .filter(|id| session.contains(*id))
+                .map(str::to_owned)
+                .collect()
+        })
     }
 
     async fn send(&self, task: &Task) -> Result<(), SendError> {
@@ -334,12 +342,39 @@ async fn old_task_records_keep_their_notified_flag() {
 }
 
 #[test]
-fn saved_ids_reads_the_notification_entries() {
+fn saved_ids_reads_only_requested_notification_entries() {
     let entries = vec![
-        serde_json::json!({"type":"custom_message","customType":"background-task-notification","details":{"id":"a1"}}),
+        serde_json::json!({"type":"custom_message","customType":"background-task-notification","details":{"id":"other"}}),
         serde_json::json!({"type":"custom_message","customType":"subagent-notify","details":{"id":"b1"}}),
         serde_json::json!({"type":"message","customType":"background-task-notification","details":{"id":"c1"}}),
         serde_json::json!({"type":"custom_message","customType":"background-task-notification","details":{}}),
+        serde_json::json!({"type":"custom_message","customType":"background-task-notification","details":{"id":"a1"}}),
     ];
-    assert_eq!(saved_ids(&entries), HashSet::from(["a1".to_owned()]));
+    assert_eq!(
+        saved_ids(&entries, &["a1", "b1", "c1"]),
+        HashSet::from(["a1".to_owned()])
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unknown_membership_neither_confirms_nor_resends_a_previous_notice() {
+    let temp = Temp::new();
+    let sessions = session_dir(&temp.0, Some("s"));
+    let task = finished(&sessions, "abcd0001", Some(1_000));
+    let registry = bound(&sessions);
+    let pi = FakePi::new(true, true);
+    pi.unknown.set(true);
+    let mut notifier = Notifier::default();
+    let t0 = Instant::now();
+    let after_wait = t0 + LOST_AFTER + CHECK_EVERY * 2;
+    ticks(&mut notifier, &pi, &registry, t0, after_wait).await;
+    assert!(pi.reads.get() > 1);
+    assert!(pi.sent().is_empty());
+    assert!(!on_disk(&task).notified);
+
+    pi.save(&task.id);
+    pi.unknown.set(false);
+    tick(&mut notifier, &pi, &registry, after_wait + CHECK_EVERY).await;
+    assert!(pi.sent().is_empty());
+    assert!(on_disk(&task).notified);
 }

@@ -19,7 +19,7 @@ use crate::ui::{NOTIFICATION, notification_text};
 /// in the session after pi was idle this long was lost.
 pub const LOST_AFTER: Duration = Duration::from_secs(10);
 /// The least time between two checks of pi. A check asks whether pi is idle and, only then and
-/// only for an unconfirmed notification, reads the session entries (a copy of the whole session).
+/// only for unconfirmed notifications, checks their IDs against saved entries.
 pub const CHECK_EVERY: Duration = Duration::from_secs(3);
 /// Sends of one notification by one process before it stops sending it.
 pub const MAX_SENDS: u32 = 3;
@@ -40,8 +40,8 @@ pub enum SendError {
 pub(crate) trait Pi {
     /// Whether pi runs no turn, compaction or retry; `false` when it does not answer.
     async fn is_idle(&self) -> bool;
-    /// The task ids of the notifications in the session; `None` when pi does not answer.
-    async fn saved(&self) -> Option<HashSet<String>>;
+    /// Matching task IDs; `None` means whether they were saved is unknown.
+    async fn saved(&self, ids: &[&str]) -> Option<HashSet<String>>;
     async fn send(&self, task: &Task) -> Result<(), SendError>;
 }
 
@@ -53,11 +53,16 @@ impl Pi for HostPi<'_> {
         self.0.is_idle().await.unwrap_or(false)
     }
 
-    async fn saved(&self) -> Option<HashSet<String>> {
-        match self.0.entries().await {
-            Ok(entries) => Some(saved_ids(&entries)),
+    async fn saved(&self, ids: &[&str]) -> Option<HashSet<String>> {
+        match self.0.find_custom_message_ids(NOTIFICATION, ids).await {
+            Ok(Some(saved)) => Some(saved),
+            Ok(None) => {
+                // Older hosts return the entire session. Keep only the requested receipts.
+                let entries = self.0.call("session.getEntries", json!({})).await.ok()?;
+                Some(saved_ids(entries.as_array()?, ids))
+            }
             Err(err) => {
-                pi_ext_sdk::debug!("cannot read the session entries: {err}");
+                pi_ext_sdk::debug!("cannot confirm saved task notifications: {err}");
                 None
             }
         }
@@ -83,13 +88,24 @@ impl Pi for HostPi<'_> {
     }
 }
 
-/// The task ids (`details.id`) of the notification entries in `entries`.
-pub fn saved_ids(entries: &[Value]) -> HashSet<String> {
-    entries
-        .iter()
-        .filter(|entry| entry["type"] == "custom_message" && entry["customType"] == NOTIFICATION)
-        .filter_map(|entry| entry["details"]["id"].as_str().map(str::to_owned))
-        .collect()
+pub(crate) fn saved_ids(entries: &[Value], ids: &[&str]) -> HashSet<String> {
+    let mut missing: HashSet<_> = ids.iter().copied().collect();
+    let mut saved = HashSet::new();
+    for entry in entries {
+        if entry["type"] != "custom_message" || entry["customType"] != NOTIFICATION {
+            continue;
+        }
+        let Some(id) = entry["details"]["id"].as_str() else {
+            continue;
+        };
+        if missing.remove(id) {
+            saved.insert(id.to_owned());
+            if missing.is_empty() {
+                break;
+            }
+        }
+    }
+    saved
 }
 
 /// This process's notification state, by task id.
@@ -228,7 +244,8 @@ impl Notifier {
         if !read {
             return;
         }
-        let Some(saved) = pi.saved().await else {
+        let ids: Vec<_> = ready.iter().map(|task| task.id.as_str()).collect();
+        let Some(saved) = pi.saved(&ids).await else {
             return;
         };
         for task in ready {
