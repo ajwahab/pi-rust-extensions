@@ -55,7 +55,12 @@ impl Pi for HostPi<'_> {
 
     async fn saved(&self, ids: &[&str]) -> Option<HashSet<String>> {
         match self.0.find_custom_message_ids(NOTIFICATION, ids).await {
-            Ok(saved) => saved,
+            Ok(Some(saved)) => Some(saved),
+            Ok(None) => {
+                // Older hosts return the entire session. Keep only the requested receipts.
+                let entries = self.0.call("session.getEntries", json!({})).await.ok()?;
+                Some(saved_ids(entries.as_array()?, ids))
+            }
             Err(err) => {
                 pi_ext_sdk::debug!("cannot confirm saved task notifications: {err}");
                 None
@@ -81,6 +86,26 @@ impl Pi for HostPi<'_> {
         }
         Ok(())
     }
+}
+
+pub(crate) fn saved_ids(entries: &[Value], ids: &[&str]) -> HashSet<String> {
+    let mut missing: HashSet<_> = ids.iter().copied().collect();
+    let mut saved = HashSet::new();
+    for entry in entries {
+        if entry["type"] != "custom_message" || entry["customType"] != NOTIFICATION {
+            continue;
+        }
+        let Some(id) = entry["details"]["id"].as_str() else {
+            continue;
+        };
+        if missing.remove(id) {
+            saved.insert(id.to_owned());
+            if missing.is_empty() {
+                break;
+            }
+        }
+    }
+    saved
 }
 
 /// This process's notification state, by task id.

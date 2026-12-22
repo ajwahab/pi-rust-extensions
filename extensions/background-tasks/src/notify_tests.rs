@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use crate::notify::{CHECK_EVERY, LOST_AFTER, MAX_SENDS, Notifier, Pi, SendError};
+use crate::notify::{CHECK_EVERY, LOST_AFTER, MAX_SENDS, Notifier, Pi, SendError, saved_ids};
 use crate::registry::Registry;
 use crate::task::{self, Status, Task, session_dir};
 use crate::tests::{Temp, sample};
@@ -339,6 +339,21 @@ async fn old_task_records_keep_their_notified_flag() {
     assert_eq!(pi.sent(), ["0ld00002"]);
     assert_eq!(pi.reads.get(), 1);
     assert!(registry.resolve("0ld00002").unwrap().notified);
+}
+
+#[test]
+fn saved_ids_reads_only_requested_notification_entries() {
+    let entries = vec![
+        serde_json::json!({"type":"custom_message","customType":"background-task-notification","details":{"id":"other"}}),
+        serde_json::json!({"type":"custom_message","customType":"subagent-notify","details":{"id":"b1"}}),
+        serde_json::json!({"type":"message","customType":"background-task-notification","details":{"id":"c1"}}),
+        serde_json::json!({"type":"custom_message","customType":"background-task-notification","details":{}}),
+        serde_json::json!({"type":"custom_message","customType":"background-task-notification","details":{"id":"a1"}}),
+    ];
+    assert_eq!(
+        saved_ids(&entries, &["a1", "b1", "c1"]),
+        HashSet::from(["a1".to_owned()])
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

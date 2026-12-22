@@ -58,10 +58,10 @@ Paseo stops pi when a runtime is idle for 60 minutes and when its daemon restart
 4. One notification. Pi can queue a notification during a turn, and a stopped Pi loses that queue.
    The extension records `noticeSentAt` in `task.json` before sending.
    To confirm delivery, it checks for the task ID in `details.id` of a `background-task-notification` custom message anywhere in the session, including off the current branch.
-   It checks only unconfirmed sends, while Pi is idle, at most every three seconds, without reading transcript bodies.
+   It checks only unconfirmed sends, while Pi is idle, at most every three seconds.
+   Pi 0.12.70 and later return only matching IDs through `session.findCustomMessageIds`. Hosts without that feature return all entries through `session.getEntries`.
    If the receipt is still absent after ten seconds idle, the extension resends, up to three sends per process.
-   Hosts without `session.findCustomMessageIds`, or with a failed lookup, leave sent notices unconfirmed and do not resend them based on that unknown result.
-   New notices can still be sent; after upgrading to a host with this feature, it can confirm or retry pending notices for the same session.
+   If a lookup fails, the extension leaves the send unconfirmed until a later check succeeds. It never fetches the transcript to retry a failed ID lookup.
 
 ## Paths
 

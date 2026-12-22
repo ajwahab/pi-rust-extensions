@@ -115,7 +115,7 @@ When you drop a `Host` request future, the SDK sends `$/cancelRequest` to pi. pi
 | State | `init()` (`init().has_feature("toolRenderers")` tells which optional protocol parts the host speaks), `snapshot()` (last ctx snapshot), `has_ui()`, `cwd()`, `agent_dir()`, `project_dir()` |
 | UI | `notify_info`, `notify_warning`, `notify_error`, `notify_as`, `select`, `confirm`, `input`, `editor`, `set_status`, `set_widget(key, lines, Placement)`, `clear_widget`, `set_footer(lines)`, `clear_footer`, `set_title`, `set_working_message`, `set_working_indicator(frames, interval_ms)`, `set_working_visible`, `set_hidden_thinking_label`, `set_chat_style(&ChatStyle)`, `theme()`, `set_editor_text`, `editor_text`, `write_terminal`, `panel(lines)` |
 | Surfaces | `surface_events()` (resize and close of `widget:<key>` and `footer`), `surface_width(surface)` |
-| Session | `send_message(CustomMessage)`, `send_user_message`, `append_entry(custom_type, &T)`, `entries()`, `branch(from_id)`, `entries_of::<T>(custom_type)`, `set_session_name`, `session_name` |
+| Session | `send_message(CustomMessage)`, `send_user_message`, `append_entry(custom_type, &T)`, `entries()`, `find_custom_message_ids(custom_type, ids)` (`None` when the host lacks the feature), `branch(from_id)`, `entries_of::<T>(custom_type)`, `set_session_name`, `session_name` |
 | Model and tools | `model`, `set_model`, `thinking_level`, `set_thinking_level`, `active_tools`, `set_active_tools`, `all_tools`, `all_commands`, `flag::<T>(name)` |
 | Settings | `settings::<T>(namespace)` returns `Option<T>`, `all_settings()`, `set_settings(namespace, value, SettingsScope::Global)` |
 | Context | `compact`, `abort`, `is_idle`, `context_usage`, `system_prompt` |

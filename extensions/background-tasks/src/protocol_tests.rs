@@ -300,6 +300,7 @@ fn saving_pi(entries: Arc<Mutex<Vec<Value>>>) -> Answer {
         MEMBERSHIP => {
             let entries = entries.lock().unwrap();
             let ids = params["ids"].as_array().unwrap();
+            assert_eq!(params["customType"], "background-task-notification");
             let found: Vec<_> = ids
                 .iter()
                 .filter(|id| {
@@ -383,12 +384,25 @@ async fn a_notification_already_in_the_session_is_not_sent_again() {
     assert_eq!(host.count("session.sendMessage"), 0);
     assert_eq!(host.count("session.getEntries"), 0);
     assert_eq!(host.count(MEMBERSHIP), 1);
+    let lookup = host
+        .requests
+        .iter()
+        .find(|r| r["method"] == MEMBERSHIP)
+        .unwrap();
+    assert_eq!(lookup["params"]["ids"], json!(["abcd0001"]));
     assert_eq!(entries.lock().unwrap().len(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_resume_without_a_usable_lookup_keeps_the_previous_send_unconfirmed() {
-    for advertised in [false, true] {
+async fn a_resume_uses_history_only_when_the_id_lookup_is_unavailable() {
+    let saved = json!([{"type":"custom_message","customType":"background-task-notification",
+        "details":{"id":"abcd0001"}}]);
+    for (advertised, reply, confirmed) in [
+        (false, saved, true),
+        (false, Value::Null, false),
+        (true, json!(["unrequested"]), false),
+        (true, json!(["abcd0001", "abcd0001"]), false),
+    ] {
         let temp = Temp::new();
         let agent = temp.0.join("agent");
         let mut done = sample("abcd0001", Status::Completed);
@@ -400,9 +414,14 @@ async fn a_resume_without_a_usable_lookup_keeps_the_previous_send_unconfirmed() 
         done.save().unwrap();
 
         let mut host = Host::start();
-        host.answer = Box::new(|method, _| match method {
+        let lookup = if advertised {
+            MEMBERSHIP
+        } else {
+            "session.getEntries"
+        };
+        host.answer = Box::new(move |method, _| match method {
             "ctx.isIdle" => json!(true),
-            MEMBERSHIP => json!(["unrequested"]),
+            method if method == lookup => reply.clone(),
             _ => json!({}),
         });
         let mut init =
@@ -414,18 +433,17 @@ async fn a_resume_without_a_usable_lookup_keeps_the_previous_send_unconfirmed() 
         let ctx = json!({"cwd":temp.0,"hasUI":false,"sessionId":"unknown"});
         let start = json!({"name":"session_start","event":{"reason":"resume"},"ctx":ctx});
         host.call(1, "event", start).await;
+        let file = done.dir.join(task::TASK_FILE);
         assert!(
-            host.pump_until(Duration::from_secs(10), |host| host.count("ctx.isIdle")
-                >= 2)
-                .await
+            host.pump_until(Duration::from_secs(10), |host| {
+                read_json(&file)["notified"] == true || host.count(lookup) >= 2
+            })
+            .await
         );
         assert_eq!(host.count(MEMBERSHIP) != 0, advertised);
-        assert_eq!(host.count("session.getEntries"), 0);
+        assert_eq!(host.count("session.getEntries") != 0, !advertised);
         assert_eq!(host.count("session.sendMessage"), 0);
-        assert_eq!(
-            read_json(&done.dir.join(task::TASK_FILE))["notified"],
-            false
-        );
+        assert_eq!(read_json(&file)["notified"], confirmed);
     }
 }
 
