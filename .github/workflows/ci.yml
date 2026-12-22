@@ -74,7 +74,9 @@ jobs:
       - run: cargo test -p pi-ext-hooks --lib --locked --no-fail-fast
         timeout-minutes: 20
       - name: Check background task receipts on Windows
-        run: cargo test -p pi-ext-background-tasks --lib --locked -- notify_tests:: protocol_tests::a_resume_ protocol_tests::a_notification_already_
+        run: >-
+          cargo test -p pi-ext-background-tasks --lib --locked --
+          notify_tests:: protocol_tests::a_resume_ protocol_tests::a_notification_already_
         timeout-minutes: 5
 
   lens-exit:
