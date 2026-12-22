@@ -2,6 +2,13 @@
 
 All notable changes to pi-rust-extensions are documented here. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, breaking changes bump the minor version.
 
+## [0.5.30] - 2026-12-22
+
+### Fixed
+
+- **background-tasks:** confirm receipts on older pi hosts ([d94ee9a](https://github.com/yannelli/pi-rust-extensions/commit/d94ee9a434cf63eb3e062a7c5db4fbb0ef535291))
+- **background-tasks:** confirm saved notices by ID ([7c75822](https://github.com/yannelli/pi-rust-extensions/commit/7c758225bf9ecfb6493c9bcdfa7293d6be3b8070))
+
 ## [0.5.29] - 2026-12-20
 
 ### Added
