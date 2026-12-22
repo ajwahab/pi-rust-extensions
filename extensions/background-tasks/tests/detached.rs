@@ -535,8 +535,10 @@ fn the_launcher_answers_with_the_pid_and_exits_before_the_task() {
     let setup = Setup::new();
     let dir = setup.root.path().join("task");
     std::fs::create_dir_all(&dir).unwrap();
+    // Build the launcher first: the first `binary()` call runs `cargo build`, which must not count.
+    let launcher = binary();
     let started = Instant::now();
-    let output = Command::new(binary())
+    let output = Command::new(launcher)
         .args(["background-tasks", "--launch"])
         .arg(&dir)
         .arg(&setup.cwd)
