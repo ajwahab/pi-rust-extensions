@@ -2,6 +2,12 @@
 
 All notable changes to pi-rust-extensions are documented here. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, breaking changes bump the minor version.
 
+## [0.5.32] - 2026-12-23
+
+### Added
+
+- **todo-tree:** share nested tasks and notes across scoped agents (#91) ([0c2e0d5](https://github.com/yannelli/pi-rust-extensions/commit/0c2e0d5c489c2db5b3a26f522ed38d0d4fc5f6b8))
+
 ## [0.5.31] - 2026-12-23
 
 ### Added
