@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 pub const DEFAULT_AFTER_MINUTES: u64 = 10;
+pub const DEFAULT_IDLE_MINUTES: u64 = 5;
 pub const DEFAULT_WIDGET_LINES: usize = 3;
 const MAX_WIDGET_LINES: usize = 10;
 
@@ -26,6 +27,8 @@ pub struct Config {
     pub after_follow_ups: bool,
     /// Trigger: the work since the last prompt took at least this long; 0 turns it off.
     pub after_minutes: u64,
+    /// Wait this long after the latest run before writing an automatic recap.
+    pub idle_minutes: u64,
     /// `provider/id` of model recaps; the session model when unset.
     pub model: Option<String>,
     pub thinking: Option<String>,
@@ -45,6 +48,7 @@ impl Default for Config {
             writer: Writer::Model,
             after_follow_ups: true,
             after_minutes: DEFAULT_AFTER_MINUTES,
+            idle_minutes: DEFAULT_IDLE_MINUTES,
             model: None,
             thinking: None,
             instructions: None,
@@ -135,6 +139,10 @@ pub fn from_map(map: &Map<String, Value>) -> Config {
             .get("afterMinutes")
             .and_then(Value::as_u64)
             .unwrap_or(defaults.after_minutes),
+        idle_minutes: map
+            .get("idleMinutes")
+            .and_then(Value::as_u64)
+            .unwrap_or(defaults.idle_minutes),
         model: text("model"),
         thinking: text("thinking"),
         instructions: text("instructions"),

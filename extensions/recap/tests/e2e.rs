@@ -11,7 +11,7 @@ fn recap_tool_ends_the_run_without_another_model_request() {
     let output = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext"))
         .args(["recap"])
         .turns([Turn::tool_call("recap", args), Turn::text("not requested")])
-        .prompt("Fix the parser")
+        .prompt("Recap the parser fix")
         .run()
         .unwrap();
     assert!(output.status.success(), "{}", output.stderr);
@@ -19,7 +19,7 @@ fn recap_tool_ends_the_run_without_another_model_request() {
     assert!(
         output
             .system_prompt(0)
-            .contains("Call `recap` as your last action")
+            .contains("Call `recap` only when the user explicitly asks for a recap")
     );
     assert_eq!(
         output.tool_result_text("recap").as_deref(),

@@ -122,6 +122,12 @@ impl Host {
         self.writer.write_all(line.as_bytes()).await.unwrap();
     }
 
+    pub async fn expect_quiet(&mut self, duration: Duration) {
+        if let Ok(message) = tokio::time::timeout(duration, self.lines.next_line()).await {
+            panic!("expected a quiet session, got {message:?}");
+        }
+    }
+
     async fn next(&mut self) -> Value {
         let line = tokio::time::timeout(Duration::from_secs(10), self.lines.next_line())
             .await

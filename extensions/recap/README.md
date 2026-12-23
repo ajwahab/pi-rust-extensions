@@ -26,18 +26,18 @@ Use `/recap full` to read the saved details without another model call.
 | A model | One `llm.complete` call over the recent session, with the model you pick or the session model. | One model call |
 | Digest | Built from the session: the agent's last full report (its latest message of 400 characters or more), then one line for each message and notice that came after it. | None |
 
-The agent writes its own recap when the tool is on and the model follows the tool guidelines. The extension writes one when a trigger matches and the newest recap is older than the agent's last step. `writer` picks the model or the digest. A failed model call falls back to the digest.
+The agent uses the tool on request. For automatic recaps and `/recap`, `writer` picks the model or the digest. A failed model call falls back to the digest.
 
 ## Triggers
 
-When a run ends (`agent_settled`, not aborted), the extension writes a recap when one of these is true and no current recap exists:
+Automatic recaps wait for **five quiet minutes** after the last run ends. A new run restarts the wait when it finishes. A new prompt or an aborted run cancels it. The extension writes one recap if there is no current recap and either trigger matches:
 
 | Trigger | Config | Default |
 | --- | --- | --- |
 | The agent ran again after it had answered, for example for a background result | `afterFollowUps` | on |
 | The work since your last message took at least this many minutes | `afterMinutes` | 10 |
 
-`/recap` writes one at any time. A new run or a new message from you cancels a recap that is still being written, and the next run end writes a new one.
+Change the quiet period in `/recap settings` or set `idleMinutes` to `0` for immediate recaps. `/recap` and `/recap digest` skip the wait.
 
 ## Where it shows
 
@@ -45,7 +45,7 @@ When a run ends (`agent_settled`, not aborted), the extension writes a recap whe
 | --- | --- |
 | TUI | A card with up to two lines per headline or item. The expand key (`ctrl+o`) shows the full text, timing and writer. |
 | TUI with `widget` on | The card, and the newest recap above the editor: the headline, then the items that need you, still run, or are done, in at most `widgetLines` lines. It stays while more runs follow and goes away when you send a message. |
-| `rpc` and ACP | One message (`ui.notify`) with a headline and a short list. When the preview omits details, it points to `/recap full`. At a run end, pi waits for the recap (up to 90 seconds), so the message comes before the turn ends. |
+| `rpc` and ACP | One message (`ui.notify`) with a headline and a short list. When the preview omits details, it points to `/recap full`. The quiet period runs in the background while the session stays open. |
 
 Digest previews show the latest update and a line from the last report. The full digest includes earlier updates.
 
@@ -57,8 +57,8 @@ Paseo runs pi-rust in one of two ways, and the recap works in both:
 
 | Paseo provider | How pi runs | Recap |
 | --- | --- | --- |
-| Pi (`extends: "pi"`) | `pi --mode rpc` | An info box at the end of the turn. A recap after a background result ends the turn that the result started. |
-| ACP (`extends: "acp"`, `pi --mode acp`) | ACP agent | An agent message rendered as Markdown. Paseo folds the earlier messages of a turn, so the recap is the message the turn shows. |
+| Pi (`extends: "pi"`) | `pi --mode rpc` | An info box in the timeline. |
+| ACP (`extends: "acp"`, `pi --mode acp`) | ACP agent | An agent message rendered as Markdown. |
 
 Paseo keeps the recap in its own timeline, so it stays after a daemon restart. `/recap` and its arguments work from the Paseo composer, which lists `/recap` for the Pi provider. `/recap settings` shows each menu as a Paseo question card. Paseo has no widget above the editor. With the ACP provider in Auto mode, Paseo asks before each `recap` tool call, because pi-rust does not pass tool annotations from native extensions.
 
@@ -68,7 +68,7 @@ Paseo keeps the recap in its own timeline, so it stays after a daemon restart. `
 | --- | --- | --- |
 | `recap` | `headline` (one sentence), `done?`, `needs_you?`, `running?` (lists of short items) | Shows the recap and ends the run (`terminate`). |
 
-The tool guidelines ask the agent to call `recap` last after work of several steps and after it handles a background result, timer, or subagent message, and to put its summary there instead of repeating it as text. Set `tool` to `false` to remove the tool.
+The guidelines reserve the tool for explicit recap requests. Background results, timers and subagent messages use the automatic triggers instead. Set `tool` to `false` to remove the tool.
 
 ## Command
 
@@ -92,6 +92,7 @@ ACP clients do not list extension commands, but `/recap` works when you type it.
 | `writer` | `"model"` | `"model"` or `"digest"` |
 | `afterFollowUps` | `true` | Trigger after the agent ran again following its answer |
 | `afterMinutes` | `10` | Trigger after work of at least this many minutes; `0` turns it off |
+| `idleMinutes` | `5` | Quiet minutes after the most recent run before an automatic recap; `0` skips the wait |
 | `model` | session model | Model of model recaps as `provider/id` |
 | `thinking` | unset | Reasoning level of the model call, such as `low` |
 | `instructions` | unset | Text added to the model prompt, for example the language of the recap |
