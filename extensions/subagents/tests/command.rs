@@ -29,6 +29,7 @@ fn args_of(
         cwd: Path::new("/work"),
         extra_args: &["--offline".into()],
         parent_address: None,
+        todo: None,
     })
 }
 
@@ -121,6 +122,7 @@ fn inherited_thinking_modes_become_their_effort() {
                 cwd: Path::new("/"),
                 extra_args: &[],
                 parent_address: None,
+                todo: None,
             });
             flag(&spec.args, "--thinking").map(str::to_owned)
         };
@@ -166,6 +168,7 @@ fn no_parent_model_passes_no_model_flag() {
         cwd: Path::new("/"),
         extra_args: &[],
         parent_address: None,
+        todo: None,
     });
     assert_eq!(flag(&spec.args, "--model"), None);
     assert_eq!(flag(&spec.args, "--thinking"), None);
@@ -185,6 +188,7 @@ fn messaging_passes_the_parent_address_and_keeps_agent_message_in_tool_lists() {
         cwd: Path::new("/"),
         extra_args: &[],
         parent_address: Some("parent-session"),
+        todo: None,
     });
     assert!(
         spec.env
@@ -214,9 +218,13 @@ fn progress_folds_event_stream() {
     assert_eq!(progress.tools[0].summary, "ls -la");
     assert!(!progress.tools[0].done);
     assert_eq!(progress.text, "Hi");
-    let todo = json!({"type": "tool_execution_end", "toolCallId": "b", "toolName": "todo", "isError": false,
-        "result": {"details": {"tasks": []}}});
-    assert_eq!(progress.apply(&todo), Effect::Todo(json!({"tasks": []})));
+    for name in ["todo", "todo_tree"] {
+        let mut todo = json!({"type": "tool_execution_end", "toolCallId": "b", "toolName": name, "isError": false,
+            "result": {"details": {"tasks": []}}});
+        assert_eq!(progress.apply(&todo), Effect::Todo(json!({"tasks": []})));
+        todo["isError"] = json!(true);
+        assert_eq!(progress.apply(&todo), Effect::Changed);
+    }
     let end = json!({"type": "message_end", "message": {"role": "assistant", "stopReason": "error",
         "errorMessage": "rate limited", "content": [{"type": "text", "text": "partial"}]}});
     progress.apply(&end);

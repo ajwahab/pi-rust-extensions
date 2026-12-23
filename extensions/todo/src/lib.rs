@@ -86,31 +86,44 @@ async fn listen(store: Store, host: Host) -> Result<()> {
     Ok(())
 }
 
+const COMMAND: &str = "View and manage todos, phases, goals, and subagent scopes";
+const COLLAPSE: &str = "Collapse or expand the todo overlay";
+
+async fn execute(store: Store, args: Value, ctx: ToolCtx) -> Result<ToolResult> {
+    store.execute(ctx.host(), args).await
+}
+
+fn resize(store: Store, ext: Extension) -> Extension {
+    ext.on_surface(move |event: SurfaceEvent, host: Host| {
+        let store = store.clone();
+        async move {
+            if matches!(event, SurfaceEvent::Resize { .. })
+                && event.widget_key() == Some(WIDGET_KEY)
+            {
+                store.refresh(&host).await?;
+            }
+            Ok(())
+        }
+    })
+}
+
 /// The extension; `scope` is the subagent run id from `PI_TODO_SCOPE`, `None` in the main session.
 pub fn extension(config: Config, scope: Option<String>) -> Extension {
     let store = Store::new(config.clone(), scope);
-    let mut ext = Extension::new("todo");
     let s = store.clone();
-    ext = ext.tool(tool_spec(&config), move |args: Value, ctx: ToolCtx| {
-        let store = s.clone();
-        async move { store.execute(ctx.host(), args).await }
+    let mut ext = Extension::new("todo").tool(tool_spec(&config), move |args, ctx| {
+        execute(s.clone(), args, ctx)
     });
     let s = store.clone();
-    ext = ext.command(
-        "todos",
-        "View and manage todos, phases, goals, and subagent scopes",
-        move |args, ctx: CommandCtx| command(s.clone(), args, ctx.host().clone()),
-    );
+    ext = ext.command("todos", COMMAND, move |args, ctx: CommandCtx| {
+        command(s.clone(), args, ctx.host().clone())
+    });
     if config.collapse_key != COLLAPSE_KEY_OFF {
         let s = store.clone();
-        ext = ext.shortcut(
-            &config.collapse_key,
-            "Collapse or expand the todo overlay",
-            move |ctx: CommandCtx| {
-                let store = s.clone();
-                async move { store.toggle_collapse(ctx.host()).await }
-            },
-        );
+        ext = ext.shortcut(&config.collapse_key, COLLAPSE, move |ctx: CommandCtx| {
+            let store = s.clone();
+            async move { store.toggle_collapse(ctx.host()).await }
+        });
     }
     for event in ["session_start", "session_tree", "session_compact"] {
         let s = store.clone();
@@ -123,29 +136,82 @@ pub fn extension(config: Config, scope: Option<String>) -> Extension {
         let store = s.clone();
         async move { store.agent_start(ev.host()).await }
     });
-    let s = store.clone();
-    ext = ext.on_surface(move |event: SurfaceEvent, host: Host| {
-        let store = s.clone();
-        async move {
-            match event {
-                SurfaceEvent::Resize { .. } if event.widget_key() == Some(WIDGET_KEY) => {
-                    store.refresh(&host).await
-                }
-                _ => Ok(()),
-            }
-        }
-    });
+    ext = resize(store.clone(), ext);
     if store.scope().is_none() {
         ext = ext.on_start(move |host: Host| listen(store.clone(), host));
     }
     ext
 }
 
+// Wait for pi's registry instead of guessing whether a configured replacement
+// is installed, enabled for this project and started successfully.
+fn fallback(config: Config, scope: Option<String>) -> Extension {
+    let store = Store::new(config, scope);
+    resize(store.clone(), Extension::new("todo")).on("session_start", move |ev: EventCtx| {
+        let store = store.clone();
+        async move {
+            let host = ev.host();
+            if host
+                .all_tools()
+                .await?
+                .iter()
+                .any(|tool| tool["name"] == TOOL_NAME)
+            {
+                return Ok(EventReply::none());
+            }
+            let config = store.lock().config.clone();
+            let s = store.clone();
+            host.register_tool(tool_spec(&config), move |args, ctx| {
+                execute(s.clone(), args, ctx)
+            })
+            .await?;
+            let s = store.clone();
+            host.register_command("todos", COMMAND, move |args, ctx| {
+                command(s.clone(), args, ctx.host().clone())
+            })
+            .await?;
+            if config.collapse_key != COLLAPSE_KEY_OFF {
+                let s = store.clone();
+                host.register_shortcut(&config.collapse_key, COLLAPSE, move |ctx| {
+                    let store = s.clone();
+                    async move { store.toggle_collapse(ctx.host()).await }
+                })
+                .await?;
+            }
+            for name in ["session_tree", "session_compact"] {
+                let s = store.clone();
+                host.on(name, move |ev| reload(s.clone(), ev.host().clone()))
+                    .await?;
+            }
+            let s = store.clone();
+            host.on("agent_start", move |ev| {
+                let store = s.clone();
+                async move { store.agent_start(ev.host()).await }
+            })
+            .await?;
+            reload(store.clone(), host.clone()).await?;
+            if store.scope().is_none() {
+                tokio::spawn(listen(store, host.clone()));
+            }
+            Ok(EventReply::none())
+        }
+    })
+}
+
 pub fn main() -> ExitCode {
+    run(false)
+}
+
+pub fn run(override_enabled: bool) -> ExitCode {
     let cwd = std::env::current_dir().unwrap_or_default();
     let config = config::load(&pi_ext_sdk::paths::agent_dir(), &cwd);
     let scope = std::env::var(SCOPE_ENV)
         .ok()
         .filter(|s| !s.trim().is_empty());
-    extension(config, scope).run()
+    if override_enabled {
+        fallback(config, scope)
+    } else {
+        extension(config, scope)
+    }
+    .run()
 }

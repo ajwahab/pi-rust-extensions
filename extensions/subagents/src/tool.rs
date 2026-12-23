@@ -26,6 +26,7 @@ pub struct Params {
     pub action: Option<String>,
     pub agent: Option<String>,
     pub task: Option<String>,
+    pub todo_id: Option<u64>,
     pub tasks: Option<Value>,
     #[serde(rename = "async")]
     pub background: Option<bool>,
@@ -40,17 +41,23 @@ pub struct Params {
 struct TaskParam {
     agent: Option<String>,
     task: String,
+    todo_id: Option<u64>,
     model: Option<String>,
     thinking: Option<String>,
     cwd: Option<String>,
 }
 
 pub fn spec() -> ToolSpec {
+    let todo_id = json!({
+        "type": "integer", "minimum": 1,
+        "description": "Limit the child to this Todo Tree task and its descendants. Assigned agents must delegate a strict descendant."
+    });
     let task = json!({
         "type": "object",
         "properties": {
             "agent": { "type": "string" },
             "task": { "type": "string" },
+            "todoId": todo_id,
             "model": { "type": "string" },
             "thinking": { "type": "string" },
             "cwd": { "type": "string" }
@@ -69,6 +76,7 @@ constraints. `tasks` run in parallel; `async: true` runs in the background and t
             "action": { "type": "string", "enum": ["list", "status", "stop"], "description": "Omit to run `task` or `tasks`" },
             "agent": { "type": "string", "description": "Default explore" },
             "task": { "type": "string" },
+            "todoId": todo_id,
             "tasks": { "type": "array", "items": task },
             "async": { "type": "boolean" },
             "model": { "type": "string", "description": "provider/id" },
@@ -130,10 +138,12 @@ pub fn child_cwd(cwd: &Path, rel: &str) -> std::result::Result<std::path::PathBu
 }
 
 /// The jobs of a call and its mode: `parallel` for `tasks`, else `single`.
-fn jobs_of(
+async fn jobs_of(
     params: &Params,
     agents: &[AgentDef],
     cwd: &Path,
+    ctx: &ToolCtx,
+    max_tasks: usize,
 ) -> std::result::Result<(Vec<Job>, &'static str), String> {
     let tasks: Vec<TaskParam> = match &params.tasks {
         None | Some(Value::Null) => Vec::new(),
@@ -157,17 +167,28 @@ fn jobs_of(
         wanted.push(TaskParam {
             agent: None,
             task,
+            todo_id: params.todo_id,
             model: None,
             thinking: None,
             cwd: None,
         });
+    } else if params.todo_id.is_some() {
+        return Err("For parallel runs, set todoId on each assigned task.".into());
     }
+    if wanted.len() > max_tasks {
+        return Err(format!("At most {max_tasks} tasks per call."));
+    }
+    let ids: Vec<_> = wanted.iter().map(|task| task.todo_id).collect();
+    let scopes = crate::todo::assignments(ctx, &ids)
+        .await
+        .map_err(|e| e.message().to_owned())?;
     let default_agent = params.agent.clone().unwrap_or_else(|| "explore".into());
     let jobs = wanted
         .into_iter()
-        .map(|t| {
+        .zip(scopes)
+        .map(|(t, todo)| {
             let name = t.agent.unwrap_or_else(|| default_agent.clone());
-            let agent = agents
+            let mut agent = agents
                 .iter()
                 .find(|a| a.name == name)
                 .cloned()
@@ -175,6 +196,9 @@ fn jobs_of(
                     let names: Vec<&str> = agents.iter().map(|a| a.name.as_str()).collect();
                     format!("Unknown agent \"{name}\". Available: {}.", names.join(", "))
                 })?;
+            if let Some(scope) = &todo {
+                crate::todo::prepare_tools(&mut agent, scope.tool)?;
+            }
             let dir = match t.cwd.or_else(|| params.cwd.clone()) {
                 Some(d) => child_cwd(cwd, &d)?,
                 None => cwd.to_path_buf(),
@@ -182,6 +206,7 @@ fn jobs_of(
             Ok(Job {
                 agent,
                 task: t.task,
+                todo,
                 overrides: Overrides {
                     model: t
                         .model
@@ -208,16 +233,11 @@ async fn run(app: App, params: Params, ctx: ToolCtx) -> Result<ToolResult> {
     } else {
         cwd
     };
-    let (jobs, mode) = match jobs_of(&params, &app.agents(&host), &cwd) {
-        Ok((jobs, _)) if jobs.len() > config.max_tasks => {
-            return Ok(ToolResult::error(format!(
-                "At most {} tasks per call.",
-                config.max_tasks
-            )));
-        }
-        Ok(found) => found,
-        Err(message) => return Ok(ToolResult::error(message)),
-    };
+    let (jobs, mode) =
+        match jobs_of(&params, &app.agents(&host), &cwd, &ctx, config.max_tasks).await {
+            Ok(found) => found,
+            Err(message) => return Ok(ToolResult::error(message)),
+        };
     let background = params.background.unwrap_or(config.async_by_default);
     let runs_root = store::runs_root(&host.agent_dir());
     store::prune(&runs_root, store::RETENTION);

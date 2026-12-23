@@ -12,7 +12,6 @@ use pi_ext_sdk::prelude::*;
 use crate::actions::{NOTIFY_TYPE, notify_message, wake_data};
 use crate::app::App;
 use crate::call::{self, Call, CallRun, Claim, Claimed, Report, RunReport};
-use crate::command::{self, ChildInput};
 use crate::jobs::{
     Job, Launch, START_CHANNEL, STOP_CHANNEL, TODO_SCOPE_CHANNEL, scope_payload, start_payload,
     stop_payload,
@@ -64,18 +63,7 @@ pub async fn launch(
             }
         };
         let session_file = store::session_file(&launch.runs_root, &id);
-        let spec = command::build(ChildInput {
-            agent: &job.agent,
-            task: &job.task,
-            run_id: &id,
-            session_file: &session_file,
-            parent: &launch.parent,
-            overrides: &job.overrides,
-            program: &launch.program,
-            cwd: &job.cwd,
-            extra_args: &launch.extra_args,
-            parent_address: launch.parent_address.as_deref(),
-        });
+        let spec = job.spec(launch, &id, &session_file);
         let (agent, task) = (job.agent.name.clone(), job.task.clone());
         runs.push(CallRun {
             id,

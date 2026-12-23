@@ -7,7 +7,7 @@ use pi_ext_sdk::prelude::*;
 
 use crate::decide::{contexts, first_block, first_stop, fold_tool, stop_text};
 use crate::dispatch::{Dispatch, dispatch};
-use crate::events::tasks::{TODO_TOOL, todo_call};
+use crate::events::tasks::todo_call;
 use crate::matcher::Target;
 use crate::model::Source;
 use crate::output::{Outcome, Permission};
@@ -133,13 +133,13 @@ pub async fn tool_call(rt: Arc<Runtime>, ev: EventCtx) -> Result<EventReply> {
             return Ok(own_block(&rt, host, &call.tool_call_id, reason.clone()));
         }
     }
-    if call.tool_name == TODO_TOOL {
+    if matches!(call.tool_name.as_str(), "todo" | "todo_tree") {
         let todo_input = if updated {
             from_hook_input(&call.tool_name, &input)
         } else {
             call.input.clone()
         };
-        let (block, context) = todo_call(&rt, host, snap, &todo_input).await;
+        let (block, context) = todo_call(&rt, host, snap, &call.tool_name, &todo_input).await;
         if let Some(reason) = block {
             return Ok(own_block(&rt, host, &call.tool_call_id, reason));
         }

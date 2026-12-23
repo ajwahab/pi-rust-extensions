@@ -56,8 +56,21 @@ impl TaskStatus {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct Comment {
+    pub id: u64,
+    pub author: String,
+    pub text: String,
+    pub at: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Task {
     pub id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<Comment>,
     pub subject: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -78,6 +91,8 @@ impl Task {
     pub fn new(id: u64, subject: impl Into<String>) -> Self {
         Self {
             id,
+            parent_id: None,
+            comments: Vec::new(),
             subject: subject.into(),
             description: None,
             active_form: None,

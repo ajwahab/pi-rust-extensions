@@ -1,7 +1,7 @@
 //! Starts child runs: run registry entries, the concurrency limit, `todo:scope` events, and
 //! `subagents:start` / `subagents:stop` events.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use pi_ext_sdk::CancellationToken;
@@ -11,7 +11,7 @@ use tokio::task::JoinHandle;
 
 use crate::agent::AgentDef;
 use crate::app::App;
-use crate::command::{self, ChildInput, Inherit, Overrides};
+use crate::command::{self, ChildInput, ChildSpec, Inherit, Overrides};
 use crate::exec;
 use crate::runs::{Run, Status};
 use crate::stream::Effect;
@@ -26,6 +26,25 @@ pub struct Job {
     pub task: String,
     pub overrides: Overrides,
     pub cwd: PathBuf,
+    pub todo: Option<pi_ext_todo_tree::Assignment>,
+}
+
+impl Job {
+    pub(crate) fn spec(&self, launch: &Launch, id: &str, session_file: &Path) -> ChildSpec {
+        command::build(ChildInput {
+            agent: &self.agent,
+            task: &self.task,
+            run_id: id,
+            session_file,
+            parent: &launch.parent,
+            overrides: &self.overrides,
+            program: &launch.program,
+            cwd: &self.cwd,
+            extra_args: &launch.extra_args,
+            parent_address: launch.parent_address.as_deref(),
+            todo: self.todo.as_ref(),
+        })
+    }
 }
 
 pub struct Launch {
@@ -72,18 +91,7 @@ pub fn start(
         async move { crate::active_work::publish(&publish_app, &publish_host, false).await },
     );
     let (finish_app, finish_host) = (app.clone(), host.clone());
-    let spec = command::build(ChildInput {
-        agent: &job.agent,
-        task: &job.task,
-        run_id: &id,
-        session_file: &session_file,
-        parent: &launch.parent,
-        overrides: &job.overrides,
-        program: &launch.program,
-        cwd: &job.cwd,
-        extra_args: &launch.extra_args,
-        parent_address: launch.parent_address.as_deref(),
-    });
+    let spec = job.spec(launch, &id, &session_file);
     let label = format!(
         "{}: {}",
         job.agent.name,

@@ -126,16 +126,18 @@ async fn task_created_hook_blocks_the_todo_call() {
         "jq -r .task_subject >&2 2>/dev/null || true\necho 'needs a ticket' >&2\nexit 2",
     );
     let mut host = start(&env).await;
-    let call = json!({ "type": "tool_call", "toolCallId": "t1", "toolName": "todo",
-        "input": { "action": "create", "subject": "Fix it" } });
-    let result = event(&mut host, 1, "tool_call", call, &env).await;
-    assert_eq!(result["result"]["block"], true);
-    assert!(
-        result["result"]["reason"]
-            .as_str()
-            .unwrap()
-            .contains("needs a ticket")
-    );
+    for name in ["todo", "todo_tree"] {
+        let call = json!({ "type": "tool_call", "toolCallId": name, "toolName": name,
+            "input": { "action": "create", "subject": "Fix it" } });
+        let result = event(&mut host, 1, "tool_call", call, &env).await;
+        assert_eq!(result["result"]["block"], true);
+        assert!(
+            result["result"]["reason"]
+                .as_str()
+                .unwrap()
+                .contains("needs a ticket")
+        );
+    }
     host.finish().await.unwrap();
 }
 

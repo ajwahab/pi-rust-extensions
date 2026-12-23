@@ -23,6 +23,7 @@ For example, `pi install marketplace:todo`. You can also open `/extensions` in t
 | Extension | Description |
 | --- | --- |
 | [`subagents`](extensions/subagents/README.md) | Delegate tasks to child pi agents (explore, build, advisor, custom) in the foreground, background, or in parallel. |
+| [`todo-tree`](extensions/todo-tree/README.md) | Nested tasks, scoped delegation, shared notes and live progress in `/todo-tree` and Paseo. Can replace `todo`. |
 | [`todo`](extensions/todo/README.md) | Phased todo plans with dependencies, per-subagent scopes, a widget above the editor, and `/todos`. |
 | [`goal`](extensions/goal/README.md) | Persistent goals, task trees, autonomous continuation, and completion audits. |
 | [`workflows`](extensions/workflows/README.md) | Fixed and dynamic multi-agent workflows with per-step models, tools, skills, MCP servers, subagent rules, and env; waits, loops, goals, and approvals that wait for you; background runs that outlive pi; a TUI editor (`/workflows`), the `workflow` tool, and authoring skills. |

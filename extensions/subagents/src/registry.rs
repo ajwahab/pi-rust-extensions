@@ -102,6 +102,7 @@ pub fn merge_file(agents: &mut Vec<AgentDef>, path: &Path, content: &str, source
                 description: String::new(),
                 prompt: String::new(),
                 tools: None,
+                builtin_tools: false,
                 disallowed_tools: Vec::new(),
                 model: None,
                 thinking: None,

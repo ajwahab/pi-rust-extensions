@@ -44,6 +44,7 @@ pub struct ChildInput<'a> {
     pub extra_args: &'a [String],
     /// The parent's mailbox address when agent messaging is on.
     pub parent_address: Option<&'a str>,
+    pub todo: Option<&'a pi_ext_todo_tree::Assignment>,
 }
 
 /// Model: call override, else agent model, else the parent model. Thinking follows the same
@@ -92,8 +93,10 @@ pub fn build(input: ChildInput<'_>) -> ChildSpec {
     if let Some(thinking) = &thinking {
         args.extend(["--thinking".into(), thinking.clone()]);
     }
-    let mut denied: Vec<&str> = vec!["subagent"];
-    denied.extend(agent.disallowed_tools.iter().map(String::as_str));
+    let mut denied: Vec<_> = agent.disallowed_tools.iter().map(String::as_str).collect();
+    if input.todo.is_none() && !denied.contains(&"subagent") {
+        denied.insert(0, "subagent");
+    }
     match &agent.tools {
         Some(tools) => {
             let mut tools: Vec<&str> = tools
@@ -111,9 +114,13 @@ pub fn build(input: ChildInput<'_>) -> ChildSpec {
                 args.push("--no-tools".into());
             } else {
                 args.extend(["--tools".into(), tools.join(",")]);
+                if !denied.is_empty() && tools.iter().chain(&denied).any(|t| t.contains('*')) {
+                    args.extend(["--exclude-tools".into(), denied.join(",")]);
+                }
             }
         }
-        None => args.extend(["--exclude-tools".into(), denied.join(",")]),
+        None if !denied.is_empty() => args.extend(["--exclude-tools".into(), denied.join(",")]),
+        None => {}
     }
     if !agent.prompt.trim().is_empty() {
         let flag = match agent.prompt_mode {
@@ -133,6 +140,9 @@ pub fn build(input: ChildInput<'_>) -> ChildSpec {
         (messaging::RUN_ENV.into(), input.run_id.to_owned()),
         (messaging::AGENT_ENV.into(), agent.name.clone()),
     ];
+    if let Some(scope) = input.todo {
+        env.extend(scope.env.clone());
+    }
     if let Some(parent) = input.parent_address {
         env.push((messaging::PARENT_ENV.into(), parent.to_owned()));
     }

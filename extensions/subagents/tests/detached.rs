@@ -49,7 +49,9 @@ impl Setup {
         let f = fake.display();
         // The loop ends by itself after a minute, so a failed test leaves no process behind.
         let script = format!(
-            "#!/bin/sh\necho $$ > '{f}/pid'\ncat '{f}/script.jsonl'\nn=0\n\
+            "#!/bin/sh\necho $$ > '{f}/pid'\n\
+printf '%s\\n' \"$PI_TODO_TREE_SESSION\" \"$PI_TODO_TREE_ROOTS\" \"$PI_TODO_TREE_EPOCH\" > '{f}/todo-'\"$PI_TODO_SCOPE\"\n\
+cat '{f}/script.jsonl'\nn=0\n\
 while [ ! -f '{f}/release' ] && [ $n -lt 1200 ]; do sleep 0.05; n=$((n+1)); done\n"
         );
         let bin = fake.join("fake-pi");
@@ -67,7 +69,7 @@ while [ ! -f '{f}/release' ] && [ $n -lt 1200 ]; do sleep 0.05; n=$((n+1)); done
     }
 
     fn ext(&self, session: &str) -> Ext {
-        Ext::start(self, session)
+        Ext::start(self, session, &[])
     }
 
     fn child_pid(&self) -> u32 {
@@ -110,9 +112,15 @@ struct Ext {
 }
 
 impl Ext {
-    fn start(setup: &Setup, session: &str) -> Ext {
+    fn start(setup: &Setup, session: &str, env: &[(&str, &str)]) -> Ext {
         let mut child = Command::new(binary())
             .arg("subagents")
+            .env_remove("PI_SUBAGENT_RUN_ID")
+            .env_remove("PI_TODO_SCOPE")
+            .env_remove("PI_TODO_TREE_SESSION")
+            .env_remove("PI_TODO_TREE_ROOTS")
+            .env_remove("PI_TODO_TREE_EPOCH")
+            .envs(env.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -208,6 +216,7 @@ impl Ext {
                 Value::Null
             }
             "ctx.isIdle" => json!(true),
+            "tools.getActive" => json!(["subagent", "todo_tree"]),
             _ => Value::Null,
         };
         self.send(json!({ "jsonrpc": "2.0", "id": id, "result": result }));
@@ -509,6 +518,76 @@ fn a_killed_runner_gives_one_failed_notify() {
     assert_eq!(ext.notifies.len(), 1);
     assert_eq!(json_of(&dir.join("status.json"))["state"], "failed");
     assert!(alive(child), "the runner's child runs on until it ends");
+}
+
+#[test]
+fn assigned_parallel_runs_keep_the_root_board_and_only_delegate_descendants() {
+    let setup = Setup::new("done");
+    setup.release();
+    let path = common::todo_board(&setup.agent, SESSION);
+    let env = [
+        ("PI_SUBAGENT_RUN_ID", "sa-parent"),
+        ("PI_TODO_SCOPE", "sa-parent"),
+        ("PI_TODO_TREE_SESSION", SESSION),
+        ("PI_TODO_TREE_ROOTS", "4,7"),
+        ("PI_TODO_TREE_EPOCH", "epoch-a"),
+    ];
+    let mut ext = Ext::start(&setup, "child-session", &env);
+    let valid = json!({"agent":"build", "task":"check options", "todoId":9});
+    for invalid in [
+        json!({"task":"missing"}),
+        json!({"task":"same", "todoId":7}),
+        json!({"task":"sibling", "todoId":8}),
+    ] {
+        let result = ext.tool(json!({"tasks":[valid, invalid], "async":true}));
+        assert_eq!(result["isError"], true, "{result}");
+    }
+    assert!(!setup.fake.join("pid").exists());
+    let result = ext.tool(json!({"tasks":[valid, {"task":"flags", "todoId":10}], "async":true}));
+    let dir = PathBuf::from(result["details"]["asyncDir"].as_str().unwrap());
+    let call = pi_ext_subagents::call::read_call(&dir).unwrap();
+    assert_eq!(call.session_id, "child-session");
+    assert_eq!(call.runs.len(), 2);
+    assert!(
+        !call.runs[0]
+            .spec
+            .args
+            .iter()
+            .any(|arg| arg == "--exclude-tools")
+    );
+    assert!(ext.pump_until(Duration::from_secs(10), |_| {
+        dir.join("result.json").exists()
+    }));
+    for (run, root) in call.runs.iter().zip([9, 10]) {
+        let env = read(&setup.fake.join(format!("todo-{}", run.id)));
+        assert_eq!(env, format!("{SESSION}\n4,7,{root}\nepoch-a\n"));
+    }
+
+    let mut board = json_of(&path);
+    board["tasks"][1]["parentId"] = Value::Null;
+    std::fs::write(&path, board.to_string()).unwrap();
+    assert_eq!(
+        ext.tool(valid.clone())["isError"],
+        true,
+        "the earlier root no longer contains task 7"
+    );
+    board["tasks"][1]["parentId"] = json!(4);
+    board["epoch"] = json!("new-board");
+    std::fs::write(&path, board.to_string()).unwrap();
+    assert_eq!(
+        ext.tool(valid.clone())["isError"],
+        true,
+        "the board epoch changed"
+    );
+    ext.quit();
+
+    let mut unassigned = Ext::start(&setup, "child-session", &env[..2]);
+    let result = unassigned.tool(json!({"task":"again","async":false}));
+    assert_eq!(
+        result["details"]["runs"][0]["status"], "completed",
+        "{result}"
+    );
+    unassigned.quit();
 }
 
 #[test]

@@ -19,10 +19,13 @@ pub const MEMORY_TOOL: &str = "workflow_memory";
 pub const INBOX_ENV: &str = "PI_WORKFLOW_INBOX";
 /// What the subagents extension sets for its child agents. Subagents of a step agent inherit
 /// the workflow variables, so these tell them apart from the step agent.
-pub const SUBAGENT_ENVS: [&str; 3] = [
+pub const SUBAGENT_ENVS: [&str; 6] = [
     "PI_SUBAGENT_RUN_ID",
     "PI_SUBAGENT_PARENT",
     "PI_SUBAGENT_AGENT",
+    "PI_TODO_TREE_SESSION",
+    "PI_TODO_TREE_ROOTS",
+    "PI_TODO_TREE_EPOCH",
 ];
 const INBOX_POLL: std::time::Duration = std::time::Duration::from_millis(500);
 

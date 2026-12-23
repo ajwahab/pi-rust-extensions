@@ -105,7 +105,7 @@ fn get_lines(task: &Task, state: &TodoState) -> String {
     lines.join("\n")
 }
 
-fn phase_heading(state: &TodoState, id: Option<u64>) -> String {
+pub fn phase_heading(state: &TodoState, id: Option<u64>) -> String {
     match id.and_then(|id| state.phase(id)) {
         None => "── No phase ──".into(),
         Some(p) => {
@@ -221,6 +221,18 @@ pub fn content(op: &Op, state: &TodoState) -> String {
     }
 }
 
+// rpiv-todo readers such as Paseo accept only its six actions; `params.action` keeps the real one.
+pub fn details_action(action: Action) -> &'static str {
+    match action {
+        Action::Move
+        | Action::AddPhase
+        | Action::UpdatePhase
+        | Action::SetGoal
+        | Action::DeletePhase => "update",
+        other => other.as_str(),
+    }
+}
+
 pub fn details(
     action: Action,
     params: Value,
@@ -228,17 +240,8 @@ pub fn details(
     op: &Op,
     scope: Option<&str>,
 ) -> TaskDetails {
-    // rpiv-todo readers such as Paseo accept only its six actions; `params.action` keeps the real one.
-    let action = match action {
-        Action::Move
-        | Action::AddPhase
-        | Action::UpdatePhase
-        | Action::SetGoal
-        | Action::DeletePhase => "update",
-        other => other.as_str(),
-    };
     TaskDetails {
-        action: action.into(),
+        action: details_action(action).into(),
         params,
         state: state.clone(),
         error: match op {

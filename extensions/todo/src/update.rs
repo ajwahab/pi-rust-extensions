@@ -44,7 +44,12 @@ fn add_deps(state: &TodoState, id: u64, add: &[u64], deps: &mut Vec<u64>) -> Res
     Ok(())
 }
 
-pub fn update(state: &TodoState, params: &Params) -> Outcome {
+pub fn update(
+    state: &TodoState,
+    params: &Params,
+    parent: Option<u64>,
+    allow_reopen: bool,
+) -> Outcome {
     let Some(id) = params.id else {
         return error(state, "id required for update");
     };
@@ -52,7 +57,7 @@ pub fn update(state: &TodoState, params: &Params) -> Outcome {
         return error(state, format!("#{id} not found"));
     };
     let current = &state.tasks[index];
-    if !has_mutation(params) {
+    if parent.is_none() && !has_mutation(params) {
         return error(state, NO_MUTATION);
     }
     let mut status = current.status;
@@ -60,7 +65,10 @@ pub fn update(state: &TodoState, params: &Params) -> Outcome {
         let Some(target) = TaskStatus::parse(raw) else {
             return error(state, format!("invalid status \"{raw}\""));
         };
-        if !current.status.can_become(target) {
+        let reopening = allow_reopen
+            && current.status == TaskStatus::Completed
+            && matches!(target, TaskStatus::Pending | TaskStatus::InProgress);
+        if !reopening && !current.status.can_become(target) {
             let (from, to) = (current.status.as_str(), target.as_str());
             return error(state, format!("illegal transition {from} → {to}"));
         }
@@ -86,6 +94,9 @@ pub fn update(state: &TodoState, params: &Params) -> Outcome {
     updated.status = status;
     updated.blocked_by = blocked_by;
     updated.phase = phase;
+    if let Some(parent) = parent {
+        updated.parent_id = (parent != 0).then_some(parent);
+    }
     if let Some(patch) = &params.metadata {
         let mut merged = current.metadata.clone().unwrap_or_default();
         for (key, value) in patch {

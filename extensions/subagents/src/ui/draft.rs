@@ -68,7 +68,9 @@ impl Field {
             }
             Field::Model => "provider/id, or inherit to use the session model and thinking level.",
             Field::Thinking => "←→ cycles the thinking level. inherit keeps the session level.",
-            Field::Tools => "The tools of the child. all gives every tool except subagent.",
+            Field::Tools => {
+                "Choose tools or all. Delegation with subagent requires a Todo Tree assignment."
+            }
             Field::Disallowed => "Tools removed from the child, also when Tools is all.",
             Field::MaxTurns => "Stop the child after this many turns. Empty for no limit.",
             Field::PromptMode => "append adds the prompt to pi's system prompt; replace swaps it.",

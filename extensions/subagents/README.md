@@ -1,6 +1,6 @@
 # pi-ext-subagents
 
-Created 2026-10-30. Last updated 2026-11-25.
+Created 2026-10-30. Last updated 2026-12-23.
 
 Runs tasks in child pi processes. Three built-in agents: `explore` (read-only search), `build` (full tools), and `advisor` (read-only review with a recommendation). You can change them and add your own. Run it with `pi-rust-ext subagents`. Simplified from `pi-subagents`.
 
@@ -11,7 +11,8 @@ Runs tasks in child pi processes. Three built-in agents: `explore` (read-only se
 | `action` | `list` (agents), `status` (all runs, or one run by `id`), `stop` (`id`). Omit it to run `task` or `tasks`. |
 | `agent` | Agent name. Default `explore`. |
 | `task` | The full task. The child does not see the parent conversation. |
-| `tasks` | `[{ agent?, task, model?, thinking?, cwd? }]`: tasks that run in parallel (`maxParallel` at a time). |
+| `todoId` | Positive integer. Assign the child a task and its descendants on the shared [Todo Tree](../todo-tree/README.md) board. |
+| `tasks` | `[{ agent?, task, todoId?, model?, thinking?, cwd? }]`: tasks that run in parallel (`maxParallel` at a time). Set `todoId` on individual tasks. |
 | `async` | `true` runs in the background. The tool returns the run ids at once. In a session with an id, a runner process outside pi runs the children, so they go on when pi stops or restarts (see [Background runs](#background-runs)). A `subagent-notify` message comes once when the runs finish (`deliverAs: followUp`, `triggerTurn: true`). After delivery the extension emits `agent:wake` on `pi.events`, which ends a running `sleep` of the `timers` extension. |
 | `model`, `thinking` | Override for this call. |
 | `cwd` | Child working directory, relative to the session cwd. A path that resolves outside the session cwd is refused. |
@@ -26,14 +27,21 @@ Foreground runs send `tool.update` with each child tool call and the tail of the
 
 These are the fields of the `pi-subagents` result, so Paseo links each `subagent` call with `agent` and `task` and no `action` to its child and shows the child session. `status` and `children` are the batch fields of the `edxeth/pi-subagents` result, so Paseo also shows each child of a foreground `tasks` call. Paseo reads the arguments as the model sent them, so the schema does not list `action: "run"`. A call with `action: "run"` still runs: the extension removes the action in `prepareArguments`, before pi validates the call. An abort of the tool call kills the child's process group; on Windows, `taskkill /T /F` ends the child's process tree. On shutdown the extension cancels the runs of its own process and waits up to 1.4 seconds, so the group gets SIGKILL 1 second after SIGTERM. Detached background runs go on.
 
+## Todo Tree assignments
+
+Use `{"agent":"build","task":"Implement the CLI","todoId":7}` to assign task 7. A parallel call can mix assigned and unassigned tasks. Before starting any run, the extension checks the session board, each requested task, and each agent's tool policy. The parent must have `todo_tree` active, or `todo` with `overrideTodo` enabled in `<agentDir>/ext/todo-tree.json`. The child's tools must allow that name. The default `explore` and `advisor` lists use the active Todo Tree name for assigned runs. An explicit `tools` list replaces that default. `disallowedTools` still applies.
+
+Only assigned children can use `subagent`, and only if their tool policy allows it. To allow delegation in a `tools` list, include `subagent`, `Agent` or `Task`. To turn it off for an agent with all tools, use `disallowedTools: subagent` (`Agent` and `Task` also block delegation). Assigned children must supply a `todoId` for every task they delegate. Each ID must be strictly below their assigned task. A deleted task, a move outside the inherited scope, or a replaced board invalidates the assignment.
+
 ## Child process
 
-`<pi> --mode json -p --session <run dir>/session.jsonl [--model <m>] [--thinking <t>] (--tools <list> | --no-tools | --exclude-tools subagent[,<disallowedTools>]) (--append-system-prompt | --system-prompt) <prompt> [--max-turns <n>] [extraArgs] -- <task>`, in the session cwd.
+`<pi> --mode json -p --session <run dir>/session.jsonl [--model <m>] [--thinking <t>] [--tools <list> | --no-tools | --exclude-tools <list>] (--append-system-prompt | --system-prompt) <prompt> [--max-turns <n>] [extraArgs] -- <task>`, in the session cwd.
 
 - Model and thinking level: the call override, else the agent's `model`, else the parent session's current model. When neither the call nor the agent sets a model, the child also gets the parent's thinking level, unless the agent or call sets one. An inherited thinking mode becomes its effort: `ultra` and `ultracode` become `xhigh`, and `persistent` becomes `max`; a thinking level that the agent or call sets stays as it is.
 - The pi binary: config `piBin`, else `$PI_BIN`, else the parent process when its file name starts with `pi`, else `pi` on `PATH`.
 - Env: `PI_TODO_SCOPE=<run id>`, `PI_SUBAGENT_RUN_ID=<run id>`, `PI_SUBAGENT_AGENT=<name>`, and with `messaging` on, `PI_SUBAGENT_PARENT=<parent session id>`. An agent with a `tools` list also gets `agent_message`.
-- Todo scopes: each child `todo` tool result is sent on the `pi.events` channel `todo:scope` as `{ scope, label, status, state }`, with `status` `running`, `completed`, `failed`, or `cancelled` and `state` the child's todo `details` (or `null`). The `todo` extension shows these scopes.
+- Assigned foreground and background runs also get `PI_TODO_TREE_SESSION` (the original session ID), `PI_TODO_TREE_ROOTS` (the chain of assigned IDs, for example `4,7`), and `PI_TODO_TREE_EPOCH` (the board epoch).
+- Todo scopes: each successful child `todo` or `todo_tree` tool result is sent on the `pi.events` channel `todo:scope` as `{ scope, label, status, state }`, with `status` `running`, `completed`, `failed`, or `cancelled` and `state` the child's todo `details` (or `null`). The `todo` extension shows these scopes.
 - Lifecycle: `subagents:start` `{ agentId, agentType }` when a run starts and `subagents:stop` `{ agentId, agentType, status, lastAssistantMessage }` when it ends, on `pi.events`. The `hooks` extension runs SubagentStart and SubagentStop hooks from them. A process that adopts a background run after a restart sends no second `subagents:start`.
 
 ## Tool `agent_message`

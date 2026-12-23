@@ -14,6 +14,9 @@ use pi_ext_e2e::{MockProvider, TempDir, Turn, Value, cargo_bin, json, pi_bin_or_
 
 const FAKE_PI: &str = r#"#!/bin/sh
 dir="$(dirname "$0")"
+if [ -n "$PI_TODO_TREE_SESSION$PI_TODO_TREE_ROOTS$PI_TODO_TREE_EPOCH" ]; then
+  echo "Step inherited a Todo Tree assignment" >&2; exit 1
+fi
 sleep "${FAKE_PI_SLEEP:-0}"
 n=$(ls "$dir" | grep -c '^call-')
 printf '%s\0' "$@" > "$dir/call-$n"
@@ -216,7 +219,12 @@ fn runs_steps_with_scopes_goals_handoff_and_optional_failures() {
     let fake_pi = fake_dir.join("pi");
     std::fs::write(&fake_pi, FAKE_PI).unwrap();
     std::fs::set_permissions(&fake_pi, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut ext = Ext::start(&fake_pi, &agent, &work, &[], false);
+    let assignment = [
+        ("PI_TODO_TREE_SESSION", "parent"),
+        ("PI_TODO_TREE_ROOTS", "1,2"),
+        ("PI_TODO_TREE_EPOCH", "test"),
+    ];
+    let mut ext = Ext::start(&fake_pi, &agent, &work, &assignment, false);
 
     let workflow = json!({
         "name": "flow",

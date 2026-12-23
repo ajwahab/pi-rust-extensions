@@ -1051,6 +1051,7 @@ version = "0.5.31"
 dependencies = [
  "pi-ext-e2e",
  "pi-ext-sdk",
+ "pi-ext-todo-tree",
  "serde",
  "serde_json",
  "tokio",
@@ -1091,6 +1092,18 @@ version = "0.5.31"
 dependencies = [
  "pi-ext-e2e",
  "pi-ext-sdk",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "pi-ext-todo-tree"
+version = "0.5.31"
+dependencies = [
+ "pi-ext-e2e",
+ "pi-ext-sdk",
+ "pi-ext-todo",
  "serde",
  "serde_json",
  "tokio",
@@ -1177,7 +1190,7 @@ dependencies = [
  "pi-ext-subagents",
  "pi-ext-subscription-router",
  "pi-ext-timers",
- "pi-ext-todo",
+ "pi-ext-todo-tree",
  "pi-ext-tool-results",
  "pi-ext-typesafe",
  "pi-ext-web-search",

@@ -1,8 +1,10 @@
 # pi-ext-todo
 
-Created 2026-10-30. Last updated 2026-11-19.
+Created 2026-10-30. Last updated 2026-12-23.
 
 A task list for pi, ported from `@juicesharp/rpiv-todo`, with ordered phases, subagent scopes, a widget above the editor, and a `/todos` panel. Run it with `pi-rust-ext todo`.
+
+For nested tasks, shared notes and delegated branches, see [Todo Tree](../todo-tree/README.md). Its optional override takes over `todo` and `/todos` when both marketplace packages are current.
 
 ## Tool `todo`
 

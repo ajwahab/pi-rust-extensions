@@ -140,7 +140,7 @@ fn value(field: Field, entry: &Entry, draft: &Draft, paint: &Paint, selected: bo
             .unwrap_or_else(|| none("inherit · session model and thinking")),
         Field::Thinking => choice(v.thinking.clone().unwrap_or_else(|| none("inherit"))),
         Field::Tools => match &v.tools {
-            None => none("all · every tool except subagent"),
+            None => none("all · subagent requires a todoId"),
             Some(tools) if tools.is_empty() => paint.fg("warning", "none"),
             Some(tools) => list(tools),
         },

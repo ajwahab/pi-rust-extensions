@@ -328,6 +328,20 @@
       ]
     },
     {
+      "name": "todo-tree",
+      "displayName": "Todo Tree",
+      "description": "Nested todos, scoped delegation, comments, progress and settings in /todo-tree, with an optional replacement for todo.",
+      "version": "0.5.31",
+      "args": [
+        "todo-tree"
+      ],
+      "tags": [
+        "tui",
+        "tool",
+        "workflow"
+      ]
+    },
+    {
       "name": "tool-results",
       "displayName": "Tool Results",
       "description": "Shrinks tool results before the model reads them: terminal cleanup, JSON to TOON or tables, and large results stored behind tool_result_get, with per-tool rules and /tool-results.",

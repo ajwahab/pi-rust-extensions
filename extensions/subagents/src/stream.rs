@@ -33,7 +33,7 @@ pub struct Progress {
     pub usage: Usage,
     pub model: Option<String>,
     pub settled: bool,
-    /// The `details` of the last successful child `todo` call.
+    /// The `details` of the last successful child `todo` or `todo_tree` call.
     pub todo: Option<Value>,
 }
 
@@ -41,7 +41,7 @@ pub struct Progress {
 pub enum Effect {
     None,
     Changed,
-    /// A successful child `todo` call; holds its result `details`.
+    /// A successful child `todo` or `todo_tree` call; holds its result `details`.
     Todo(Value),
 }
 
@@ -120,7 +120,10 @@ impl Progress {
             call.is_error = is_error;
         }
         let details = &event["result"]["details"];
-        if event["toolName"] == "todo" && !is_error && details.is_object() {
+        if matches!(event["toolName"].as_str(), Some("todo" | "todo_tree"))
+            && !is_error
+            && details.is_object()
+        {
             self.todo = Some(details.clone());
             return Effect::Todo(details.clone());
         }

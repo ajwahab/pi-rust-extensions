@@ -204,6 +204,22 @@ pub fn scripted_events(answer: &str) -> Vec<Value> {
     ]
 }
 
+pub fn todo_board(agent: &Path, session: &str) -> PathBuf {
+    let dir = agent.join("ext/todo-tree/sessions").join(session);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("board.json");
+    let board = json!({"epoch": "epoch-a", "revision": 1, "nextId": 12, "tasks": [
+        {"id": 4, "subject": "Feature", "status": "in_progress"},
+        {"id": 7, "parentId": 4, "subject": "CLI", "status": "pending"},
+        {"id": 8, "parentId": 4, "subject": "UI", "status": "pending"},
+        {"id": 9, "parentId": 7, "subject": "Options", "status": "pending"},
+        {"id": 10, "parentId": 9, "subject": "Flags", "status": "pending"},
+        {"id": 11, "subject": "Old", "status": "deleted"}
+    ]});
+    std::fs::write(&file, board.to_string()).unwrap();
+    file
+}
+
 pub struct Dirs {
     pub root: pi_ext_e2e::TempDir,
     pub agent: PathBuf,

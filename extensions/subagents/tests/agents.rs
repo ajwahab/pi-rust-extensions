@@ -27,7 +27,7 @@ fn parses_claude_agent_file() {
     assert_eq!(agent.name, "code-reviewer");
     assert_eq!(
         agent.tools.as_deref(),
-        Some(&["read", "grep", "find", "bash"].map(String::from)[..])
+        Some(&["read", "grep", "find", "bash", "subagent"].map(String::from)[..])
     );
     assert_eq!(
         agent.model, None,
@@ -216,9 +216,9 @@ fn edit_file_updates_existing_definition() {
 
 #[test]
 fn reads_disallowed_tools() {
-    let text = "---\nname: rev\ndisallowedTools: Bash, Write\n---\nReview.\n";
+    let text = "---\nname: rev\ndisallowedTools: Bash, Write, Agent, Task\n---\nReview.\n";
     let mut agents = Vec::new();
     merge_file(&mut agents, Path::new("/g/rev.md"), text, Source::Global);
-    assert_eq!(agents[0].disallowed_tools, ["bash", "write"]);
+    assert_eq!(agents[0].disallowed_tools, ["bash", "write", "subagent"]);
     assert_eq!(agents[0].tools, None);
 }

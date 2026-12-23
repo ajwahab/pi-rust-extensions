@@ -3,7 +3,7 @@
 use crate::model::{PhaseStatus, Task, TaskStatus, TodoState};
 use crate::params::{Action, Params, parse};
 use crate::phases;
-use crate::update::update;
+pub use crate::update::update;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Op {
@@ -83,7 +83,7 @@ const BATCH_ITEM_FIELDS: &[FieldCheck] = &[
 pub fn apply(state: &TodoState, action: Action, params: &Params) -> Outcome {
     match action {
         Action::Create => create(state, params),
-        Action::Update => update(state, params),
+        Action::Update => update(state, params, None, false),
         Action::List => list(state, params),
         Action::Get => match params.id {
             None => error(state, "id required for get"),

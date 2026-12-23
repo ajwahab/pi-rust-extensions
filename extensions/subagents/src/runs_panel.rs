@@ -39,13 +39,12 @@ impl RunsView {
                 self.detail = Some(run.id.clone());
                 self.scroll = 0;
             }
-        } else if key.is("c") || key.is("x") {
-            if let Some(run) = runs
+        } else if (key.is("c") || key.is("x"))
+            && let Some(run) = runs
                 .get(self.selected)
                 .filter(|r| r.status == Status::Running)
-            {
-                return Action::Cancel(run.id.clone());
-            }
+        {
+            return Action::Cancel(run.id.clone());
         }
         Action::Redraw
     }

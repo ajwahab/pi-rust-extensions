@@ -7,9 +7,6 @@ use crate::dispatch::{Dispatch, dispatch};
 use crate::matcher::Target;
 use crate::runtime::Runtime;
 
-/// The pi `todo` tool (extension `todo`) plays the role of the Claude Task tools.
-pub const TODO_TOOL: &str = "todo";
-
 /// One task the `todo` call creates or completes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskInfo {
@@ -20,18 +17,24 @@ pub struct TaskInfo {
 }
 
 /// The latest `todo` result `details` on the branch: `{ tasks: [...], nextId }`.
-async fn todo_state(host: &Host) -> Value {
+async fn todo_state(host: &Host, tool: &str) -> Value {
     let branch = host.branch(None).await.unwrap_or_default();
     branch
         .iter()
         .rev()
-        .filter_map(|entry| entry.get("message"))
-        .find(|m| {
-            m.get("role").and_then(Value::as_str) == Some("toolResult")
-                && m.get("toolName").and_then(Value::as_str) == Some(TODO_TOOL)
-                && m.pointer("/details/tasks").is_some()
+        .find_map(|entry| {
+            let kind = if tool == "todo_tree" {
+                "todo-tree-state"
+            } else {
+                "rpiv-todo-state"
+            };
+            if entry["customType"] == kind && entry["data"]["tasks"].is_array() {
+                return Some(entry["data"].clone());
+            }
+            let m = entry.get("message")?;
+            (m["role"] == "toolResult" && m["toolName"] == tool && m["details"]["tasks"].is_array())
+                .then(|| m["details"].clone())
         })
-        .and_then(|m| m.get("details").cloned())
         .unwrap_or(Value::Null)
 }
 
@@ -111,13 +114,14 @@ pub async fn todo_call(
     rt: &Arc<Runtime>,
     host: &Host,
     snap: &Snapshot,
+    tool: &str,
     input: &Value,
 ) -> (Option<String>, Vec<String>) {
     let action = text(input, "action").unwrap_or_default();
     if !matches!(action.as_str(), "create" | "update") {
         return (None, Vec::new());
     }
-    let state = todo_state(host).await;
+    let state = todo_state(host, tool).await;
     let (event, tasks) = match action.as_str() {
         "create" => ("TaskCreated", created_tasks(input, &state)),
         _ => (

@@ -126,7 +126,7 @@ async fn models(host: &Host) -> Vec<Item> {
 async fn tools(host: &Host) -> Vec<Item> {
     let tools = host.all_tools().await.unwrap_or_default();
     let tools = tools.iter().filter_map(|t| {
-        let name = t["name"].as_str().filter(|n| *n != "subagent")?;
+        let name = t["name"].as_str()?;
         let note = t["description"].as_str().unwrap_or("");
         Some(Item::new(name, note.lines().next().unwrap_or("")))
     });

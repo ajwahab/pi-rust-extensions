@@ -1,6 +1,6 @@
 # pi-ext-workflows
 
-Created 2026-11-04. Last updated 2026-11-24.
+Created 2026-11-04. Last updated 2026-12-23.
 
 Runs multi-agent workflows. A workflow is a list of steps; one pi agent runs each step and works through the step's tasks in one session. Each step has its own model, thinking level, tools, skills, MCP servers, subagent rules, and environment. Tasks can wait, repeat on a schedule, loop until a goal is met, or wait for the user's approval. Run it with `pi-rust-ext workflows`.
 
@@ -86,7 +86,7 @@ pi starts `pi-rust-ext workflows --runner <run dir>` for each run, in its own pr
 - A runner holds a lock on `runner.lock` while it runs, so a run never has two runners: when two sessions resume a run at once, the second runner finds the lock taken and exits. A pi session marks an active run as `interrupted` when its heartbeat is more than 30 seconds old and no runner holds the lock (where files cannot be locked: when the process `runner` in `run.json` is gone), for example after a restart of the computer. A runner that a suspended computer paused keeps its run. Deleting a run takes the lock first. A runner that cannot start fails its run at once.
 - After a step agent exits, the runner reads its remaining output for at most 2 seconds, so a process that the agent started and that keeps the output open does not hold the run.
 - `resume` continues a run at the task that did not finish, in the same session file. A repeating or goal task keeps its count (`taskRuns` in the step), so it runs only the runs that are left; once a task has started, it does not ask for approval or wait its `delay` again. A failed task runs again with all its runs. An agent run that stopped before pi wrote its session gets the step header again.
-- Subagents of a step agent inherit the workflow variables. Only the step agent reads the inbox, and `workflow_memory` appends each note, so notes of parallel agents do not overwrite each other. The runner removes `PI_SUBAGENT_RUN_ID`, `PI_SUBAGENT_PARENT`, and `PI_SUBAGENT_AGENT` from the step agent's environment.
+- Subagents of a step agent inherit the workflow variables. Only the step agent reads the inbox, and `workflow_memory` appends each note, so notes of parallel agents do not overwrite each other. The runner removes `PI_SUBAGENT_RUN_ID`, `PI_SUBAGENT_PARENT`, `PI_SUBAGENT_AGENT`, and the inherited Todo Tree assignment (`PI_TODO_TREE_SESSION`, `PI_TODO_TREE_ROOTS`, `PI_TODO_TREE_EPOCH`) from the step agent's environment.
 
 ## Format
 

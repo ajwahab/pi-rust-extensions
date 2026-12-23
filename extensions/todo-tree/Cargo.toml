@@ -1,0 +1,23 @@
+[package]
+name = "pi-ext-todo-tree"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+# File::lock serializes edits from pi, its children and Paseo.
+rust-version = "1.89"
+publish.workspace = true
+
+[dependencies]
+pi-ext-sdk = { path = "../../crates/pi-ext-sdk" }
+pi-ext-todo = { path = "../todo" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+pi-ext-e2e = { path = "../../crates/pi-ext-e2e" }
+pi-ext-sdk = { path = "../../crates/pi-ext-sdk", features = ["test-util"] }
+
+[lints]
+workspace = true

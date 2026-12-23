@@ -61,8 +61,10 @@ pub struct AgentDef {
     pub name: String,
     pub description: String,
     pub prompt: String,
-    /// `None` gives the child every tool except `subagent`.
+    /// `None` gives the child all tools. `subagent` also requires a Todo Tree assignment.
     pub tools: Option<Vec<String>>,
+    #[serde(skip)]
+    pub(crate) builtin_tools: bool,
     /// Removed from the child's tools (Claude `disallowedTools`).
     pub disallowed_tools: Vec<String>,
     /// `provider/id`; `None` inherits the parent session's model and thinking level.
@@ -166,6 +168,7 @@ impl AgentPatch {
         }
         if let Some(tools) = self.tools {
             agent.tools = tools;
+            agent.builtin_tools = false;
         }
         if let Some(disallowed) = self.disallowed_tools {
             agent.disallowed_tools = disallowed;
@@ -213,7 +216,8 @@ pub fn map_tools(names: &[String]) -> Vec<String> {
             "Glob" => "find".into(),
             "LS" => "ls".into(),
             "TodoWrite" | "TodoRead" => "todo".into(),
-            "Task" | "Agent" | "KillBash" | "KillShell" => continue,
+            "Task" | "Agent" => "subagent".into(),
+            "KillBash" | "KillShell" => continue,
             other if other.starts_with("mcp__") => other.into(),
             other => other.to_ascii_lowercase(),
         };
