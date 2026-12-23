@@ -221,6 +221,20 @@
       ]
     },
     {
+      "name": "recap",
+      "displayName": "Recap",
+      "description": "Recaps that keep the latest state of the work in view after background runs and long work: the agent leaves one with the recap tool, or a model or the session writes one. A chat card and an optional widget in the TUI, and a message in Paseo, Zed, and other RPC and ACP clients.",
+      "version": "0.5.30",
+      "args": [
+        "recap"
+      ],
+      "tags": [
+        "workflow",
+        "tui",
+        "tool"
+      ]
+    },
+    {
       "name": "rewind",
       "displayName": "Rewind",
       "description": "Per-turn shadow git checkpoints and conversation restoration.",
