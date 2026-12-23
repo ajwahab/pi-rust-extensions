@@ -348,6 +348,17 @@ fn message_reads_as_plain_text_and_as_markdown() {
 }
 
 #[test]
+fn preview_stops_at_a_sentence_before_cutting_a_word() {
+    let reply = "Every check on the background sync branch passed. It ships as 0.12.0 once the review finishes.";
+    let recap = Recap::from_model_text(reply, None, &Episode::default()).unwrap();
+    assert_eq!(
+        render::message(&recap),
+        "Every check on the background sync branch passed.\n\nMore: /recap full"
+    );
+    assert!(render::full_message(&recap).contains(reply));
+}
+
+#[test]
 fn long_model_replies_stay_short_even_on_narrow_screens() {
     let long = "🧪 新しいテスト ".repeat(20);
     let reply = format!("{long}\nDone: Passed {long}\nNeeds you: {long}\nRunning: {long}");

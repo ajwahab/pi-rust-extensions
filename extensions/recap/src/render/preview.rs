@@ -76,11 +76,7 @@ impl<'a> Preview<'a> {
         for text in std::iter::once(&mut headline).chain(items.iter_mut().map(|(_, s)| s)) {
             if visible_width(text) > LINE_WIDTH {
                 more = true;
-                let short = truncate(text, LINE_WIDTH);
-                *text = match short.rsplit_once(' ') {
-                    Some((prefix, _)) => format!("{prefix}…"),
-                    None => short,
-                };
+                *text = excerpt(text);
             }
         }
         Self {
@@ -88,6 +84,22 @@ impl<'a> Preview<'a> {
             items,
             more,
         }
+    }
+}
+
+fn excerpt(text: &str) -> String {
+    let short = truncate(text, LINE_WIDTH);
+    if let Some((sentence, _)) = short.rsplit_once(". ") {
+        return format!("{sentence}.");
+    }
+    if let Some((clause, _)) = short.rsplit_once(", ")
+        && visible_width(clause) >= LINE_WIDTH / 2
+    {
+        return format!("{clause}…");
+    }
+    match short.rsplit_once(' ') {
+        Some((prefix, _)) if visible_width(prefix) >= LINE_WIDTH / 2 => format!("{prefix}…"),
+        _ => short,
     }
 }
 
