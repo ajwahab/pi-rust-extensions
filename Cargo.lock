@@ -977,6 +977,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pi-ext-recap"
+version = "0.5.30"
+dependencies = [
+ "chrono",
+ "pi-ext-e2e",
+ "pi-ext-sdk",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "pi-ext-rewind"
 version = "0.5.30"
 dependencies = [
@@ -1157,6 +1169,7 @@ dependencies = [
  "pi-ext-ollama",
  "pi-ext-permissions",
  "pi-ext-plan-mode",
+ "pi-ext-recap",
  "pi-ext-rewind",
  "pi-ext-simple-goal",
  "pi-ext-ssh",

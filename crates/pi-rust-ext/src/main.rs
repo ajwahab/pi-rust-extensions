@@ -35,6 +35,7 @@ const EXTENSIONS: &[Extension] = &[
     ("simple-goal", pi_ext_simple_goal::main),
     ("timers", pi_ext_timers::main),
     ("plan-mode", pi_ext_plan_mode::main),
+    ("recap", pi_ext_recap::main),
 ];
 
 fn main() -> ExitCode {
