@@ -20,9 +20,9 @@ const STATUS: &str = "recap";
 const INLINE_LIMIT: Duration = Duration::from_secs(90);
 
 pub const COMMAND: &str = "recap";
-pub const COMMAND_HELP: &str =
-    "Recap the work since your last message (digest: no model call, clear, settings)";
-const SUBCOMMANDS: [(&str, &str); 3] = [
+pub const COMMAND_HELP: &str = "Recap work since your last message (full, digest, clear, settings)";
+const SUBCOMMANDS: [(&str, &str); 4] = [
+    ("full", "Show the latest recap in full"),
     ("digest", "Recap from the session without a model call"),
     ("clear", "Remove the recap above the editor"),
     ("settings", "Change when and how recaps are written"),
@@ -295,12 +295,19 @@ impl App {
     pub async fn run_command(&self, args: &str, host: &Host) -> Result<()> {
         match args.trim() {
             "" => self.recap_now(host, None).await,
+            "full" => {
+                let branch = host.branch(None).await?;
+                match current_recap(&branch) {
+                    Some(recap) => host.notify_info(render::full_message(&recap)).await,
+                    None => host.notify_info("No recap yet.").await,
+                }
+            }
             "digest" => self.recap_now(host, Some(Writer::Digest)).await,
             "clear" => host.clear_widget(WIDGET).await,
             "settings" => crate::settings::run(self, host).await,
             other => {
                 let text = format!(
-                    "Unknown /recap argument `{other}`. Use /recap, /recap digest, /recap clear, or /recap settings."
+                    "Unknown /recap argument `{other}`. Use /recap, /recap full, /recap digest, /recap clear, or /recap settings."
                 );
                 host.notify_warning(text).await
             }
@@ -362,9 +369,7 @@ pub async fn set_tool_active(host: &Host, active: bool) -> Result<()> {
 pub fn tool_spec() -> ToolSpec {
     ToolSpec::new(
         TOOL,
-        "Leave a short recap for the user: where things stand, what got done, what needs them, \
-         and what still runs. The user sees it as a card that stays easy to find. Calling it \
-         ends your turn.",
+        "Show a brief outcome and end the turn. A headline alone is enough.",
     )
     .label("Recap")
     .parameters(json!({
@@ -372,19 +377,19 @@ pub fn tool_spec() -> ToolSpec {
         "properties": {
             "headline": {
                 "type": "string",
-                "description": "One plain sentence on where things stand."
+                "description": "Outcome or blocker in 12 words or fewer."
             },
             "done": {
                 "type": "array", "items": { "type": "string" },
-                "description": "Results and changes that are finished, one short item each."
+                "description": "Only important results not in the headline."
             },
             "needs_you": {
                 "type": "array", "items": { "type": "string" },
-                "description": "Decisions, approvals, or answers only the user can give."
+                "description": "Actions only the user can take."
             },
             "running": {
                 "type": "array", "items": { "type": "string" },
-                "description": "Work that has not finished, such as background jobs."
+                "description": "Jobs still in progress."
             }
         },
         "required": ["headline"]
@@ -395,9 +400,5 @@ pub fn tool_spec() -> ToolSpec {
          after you handle a background result, timer, or subagent message. Put your final \
          summary there instead of repeating it as text.",
     )
-    .guideline(
-        "Write the recap for someone who comes back after a break: plain words, short items, no \
-         internal IDs or process details unless the user needs them. `needs_you` lists only \
-         what the user must decide or do.",
-    )
+    .guideline(recap::BRIEF)
 }

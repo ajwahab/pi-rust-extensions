@@ -7,7 +7,16 @@ Recaps that keep the latest state of the work in view. Two cases make a thread h
 - The agent writes its summary, then a background task, timer, or subagent finishes and wakes it. The agent does a few more steps and writes a short reply, and the summary is now far up in the chat.
 - The agent works for a long time, and the last message alone does not tell you where things stand.
 
-A recap covers everything since your last message: the first run and every run that came after it. It says where things stand, what is done, what needs you, and what still runs.
+A recap covers the work since your last message. The preview shows the outcome and up to three items. Actions come first, then running jobs, then results. For example:
+
+```text
+Background sync passed all checks.
+
+- Needs you: Test uploads on your phone
+- Running: Code review
+```
+
+Use `/recap full` to read the saved details without another model call.
 
 ## Writers
 
@@ -34,9 +43,11 @@ When a run ends (`agent_settled`, not aborted), the extension writes a recap whe
 
 | Mode | Recap |
 | --- | --- |
-| TUI | A card at the end of the chat, with a frame, the headline, and the sections. Each section shows at most 6 lines; the expand key (`ctrl+o`) shows all. The footer shows `✻ writing a recap…` during a model call. |
+| TUI | A card with up to two lines per headline or item. The expand key (`ctrl+o`) shows the full text, timing and writer. |
 | TUI with `widget` on | The card, and the newest recap above the editor: the headline, then the items that need you, still run, or are done, in at most `widgetLines` lines. It stays while more runs follow and goes away when you send a message. |
-| `rpc` and ACP | One message (`ui.notify`) with plain titles and `-` lists. RPC clients show it as plain text and ACP clients render it as Markdown, so it uses no other Markdown. At a run end, pi waits for the recap (up to 90 seconds), so the message comes before the turn ends. |
+| `rpc` and ACP | One message (`ui.notify`) with a headline and a short list. When the preview omits details, it points to `/recap full`. At a run end, pi waits for the recap (up to 90 seconds), so the message comes before the turn ends. |
+
+Digest previews show the latest update and a line from the last report. The full digest includes earlier updates.
 
 Recaps are `custom` session entries, so they stay in the session and are not sent to the model. A resumed session shows the cards again, and the widget shows the newest recap since your last message.
 
@@ -64,6 +75,7 @@ The tool guidelines ask the agent to call `recap` last after work of several ste
 | Command | Action |
 | --- | --- |
 | `/recap` | Writes a recap now with the configured writer. |
+| `/recap full` | Shows the latest saved recap since your last message. |
 | `/recap digest` | Writes a digest now, without a model call. |
 | `/recap clear` | Removes the recap above the editor. |
 | `/recap settings` | Opens a menu for the settings below and writes the global file. It uses only select dialogs, so it works in the TUI, Paseo, and ACP clients. Outside the TUI, the model list holds the configured model and the `--models` scope, and the widget setting is left out. |

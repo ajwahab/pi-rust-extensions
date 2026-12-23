@@ -21,22 +21,23 @@ const REPORT_MAX_LINES: usize = 40;
 const SINCE_LIMIT: usize = 160;
 const TRANSCRIPT_BUDGET: usize = 24_000;
 
-pub const SYSTEM: &str = "You write a recap of a coding agent's recent work for its user. The user is coming back after a break and does not remember the details. Write in plain words and short sentences. Report only what the transcript shows; do not guess. Leave out tool names, internal IDs, and process steps unless the user needs them to act.
+pub const BRIEF: &str = "Lead the recap with the outcome or blocker in 12 words or fewer. \
+    Stop there unless the user needs more. Add at most 3 items total, up to 10 words each. \
+    Prioritize required actions, then running work. Skip repetition, process details and internal IDs.";
 
-Reply in this format and nothing else:
+const SYSTEM: &str = "Recap only what the transcript shows. Use plain language. \
+    Reply in this format, omitting empty sections:
 
-<one sentence that says where things stand>
-
-Done:
-- <a result or change that is finished>
+<outcome or blocker>
 
 Needs you:
-- <a decision, approval, or answer that only the user can give>
+- <action only the user can take>
 
 Still running:
-- <work that has not finished, such as a background job>
+- <unfinished job>
 
-Leave out a section that has no items. Give at most 5 items in a section, each under 20 words.";
+Done:
+- <important result not in the headline>";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -300,7 +301,7 @@ pub fn build_prompt(episode: &Episode, config: &Config) -> String {
 /// One `llm.complete` call with the configured model, else the session model.
 pub async fn ask_model(host: &Host, episode: &Episode, config: &Config) -> Result<Recap, String> {
     let mut request = LlmRequest::prompt(build_prompt(episode, config))
-        .system(SYSTEM)
+        .system(format!("{SYSTEM}\n\n{BRIEF}"))
         .max_tokens(4_000);
     if let Some(model) = &config.model {
         request = request.model(model.clone());

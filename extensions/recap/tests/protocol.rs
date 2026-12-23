@@ -106,9 +106,9 @@ async fn rpc_mode_sends_the_recap_as_a_message_before_the_turn_ends() {
     assert_eq!(host.recaps().len(), 1);
     let notice = host.called("ui.notify")[0];
     let message = notice["message"].as_str().unwrap();
-    assert!(
-        message.starts_with("Recap · ") && message.contains("Needs you\n- Approve the migration"),
-        "{message}"
+    assert_eq!(
+        message,
+        "The login fix is merged and CI passed.\n\n- Needs you: Approve the migration\n- Done: Fixed the token refresh race"
     );
 }
 
@@ -147,15 +147,39 @@ async fn agent_tool_shows_the_recap_and_ends_the_run() {
         (recaps[0]["source"].clone(), recaps[0]["runs"].clone()),
         (json!("agent"), json!(3))
     );
-    assert!(
-        host.called("ui.notify")[0]["message"]
-            .as_str()
-            .unwrap()
-            .contains("by the agent")
+    assert_eq!(
+        host.called("ui.notify")[0]["message"],
+        "CI passed; one thing needs you.\n\n- Needs you: Approve the migration"
     );
 
     let empty = host.tool("recap", json!({ "headline": " " })).await;
     assert_eq!(empty["isError"], true);
+}
+
+#[tokio::test]
+async fn preview_prioritizes_actions_and_full_reads_the_saved_recap() {
+    let mut host = Host::start("full", "rpc", follow_up_branch()).await;
+    let args = json!({
+        "headline": "Login fixed.",
+        "done": ["Login fixed.", "Tests passed", "Tests passed", "Updated docs"],
+        "needs_you": ["Approve\nthe migration"],
+        "running": ["Staging deploy"]
+    });
+    host.tool("recap", args).await;
+    assert_eq!(
+        host.called("ui.notify")[0]["message"],
+        "Login fixed.\n\n- Needs you: Approve the migration\n- Running: Staging deploy\n- Done: Tests passed\n\nMore: /recap full"
+    );
+
+    host.command("recap", "full").await;
+    let full = host.called("ui.notify")[1]["message"].as_str().unwrap();
+    assert!(full.contains("Updated docs") && full.contains("by the agent"));
+    assert_eq!(host.recaps().len(), 1);
+    assert!(host.called("llm.complete").is_empty());
+
+    host.branch.push(user(17, "Another request"));
+    host.command("recap", "full").await;
+    assert_eq!(host.called("ui.notify")[2]["message"], "No recap yet.");
 }
 
 #[tokio::test]

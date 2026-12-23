@@ -269,11 +269,12 @@ fn tool_recap_counts_its_own_run() {
 }
 
 #[test]
-fn card_lines_fill_the_width_and_collapse_long_sections() {
+fn card_fits_the_terminal_and_expands_to_the_full_report() {
     let theme = Theme::default();
     for width in [24, 60, 140] {
         let lines = render::card(&sample(), width, &theme, false, "ctrl+o");
         let expected = width.min(100);
+        assert!(lines.len() <= 10);
         for line in &lines {
             assert_eq!(visible_width(line), expected, "{width}: {line:?}");
         }
@@ -284,14 +285,12 @@ fn card_lines_fill_the_width_and_collapse_long_sections() {
         .iter()
         .map(|l| strip(l))
         .collect();
-    assert!(
-        collapsed
-            .iter()
-            .any(|l| l.contains("more lines · ctrl+o to expand")),
-        "{collapsed:#?}"
-    );
+    assert!(collapsed[0].contains("ctrl+o to expand"), "{collapsed:#?}");
+    assert!(collapsed[1].contains("CI passed on PR #42."));
+    assert!(!collapsed.join("\n").contains("regression test"));
     let expanded = render::card(&digest, 50, &theme, true, "ctrl+o");
     assert!(expanded.len() > collapsed.len());
+    assert!(expanded.join("\n").contains("Added a regression test"));
     assert_eq!(
         render::card(&sample(), 12, &theme, false, "ctrl+o").len(),
         1
@@ -302,10 +301,7 @@ fn card_lines_fill_the_width_and_collapse_long_sections() {
 fn widget_puts_what_needs_the_user_first() {
     let lines = render::widget(&sample(), Some(200), &Theme::default(), 3);
     let lines: Vec<String> = lines.iter().map(|l| strip(l)).collect();
-    assert!(
-        lines[0].starts_with("✻ Recap ") && lines[0].ends_with("one thing needs you."),
-        "{lines:?}"
-    );
+    assert_eq!(lines[0], format!("✻ Recap {}", sample().headline));
     assert_eq!(lines[1], "  ! Approve the migration before the deploy");
     assert_eq!(lines[2], "  ✓ Fixed the token refresh race in auth.rs");
     assert_eq!(lines.len(), 3);
@@ -314,6 +310,14 @@ fn widget_puts_what_needs_the_user_first() {
 #[test]
 fn message_reads_as_plain_text_and_as_markdown() {
     let text = render::message(&sample());
+    assert_eq!(
+        text,
+        "The login fix is merged and CI passed; one thing needs you.\n\n\
+         - Needs you: Approve the migration before the deploy\n\
+         - Done: Fixed the token refresh race in auth.rs\n\
+         - Done: CI passed on PR #42"
+    );
+    let text = render::full_message(&sample());
     assert_eq!(
         text.split_once(" · ").map(|(head, _)| head),
         Some("Recap"),
@@ -327,7 +331,11 @@ fn message_reads_as_plain_text_and_as_markdown() {
     assert!(!text.contains('*') && !text.contains('`'), "{text}");
 
     let digest = Recap::digest(&Episode::from_branch(&buried_branch()).unwrap());
-    let text = render::message(&digest);
+    let preview = render::message(&digest);
+    assert!(preview.starts_with("CI passed on PR #42.\n\n- Last report: The login fix is in"));
+    assert!(!preview.contains("[bg completed]"));
+    assert!(preview.ends_with("More: /recap full"));
+    let text = render::full_message(&digest);
     let report = text.split("Last report\n").nth(1).unwrap();
     assert!(
         report.starts_with("\nSummary\n\nThe login fix is in"),
@@ -337,6 +345,24 @@ fn message_reads_as_plain_text_and_as_markdown() {
         report.contains("\n\n- Fixed the token refresh race\n- Added a regression test\n\nSince then\n- [bg completed] CI for PR 42"),
         "{report}"
     );
+}
+
+#[test]
+fn long_model_replies_stay_short_even_on_narrow_screens() {
+    let long = "🧪 新しいテスト ".repeat(20);
+    let reply = format!("{long}\nDone: Passed {long}\nNeeds you: {long}\nRunning: {long}");
+    let recap = Recap::from_model_text(&reply, None, &Episode::default()).unwrap();
+    let message = render::message(&recap);
+    assert_eq!(message.matches('…').count(), 4);
+    assert!(message.lines().all(|line| visible_width(line) <= 93));
+    assert!(message.ends_with("More: /recap full"));
+
+    let lines = render::card(&recap, 36, &Theme::default(), false, "alt+o");
+    assert!(lines[0].contains("alt+o"));
+    assert!(lines.len() <= 10);
+    assert!(lines.iter().all(|line| visible_width(line) == 36));
+    assert!(strip(&lines[3]).contains("Needs you:"));
+    assert!(render::full_message(&recap).contains(long.trim()));
 }
 
 #[test]
