@@ -41,7 +41,7 @@ Each target produces two archives: `pi-rust-ext-<target>.tar.gz` and `pi-rust-ex
 
 The workflow runs `cargo test --workspace --locked` before it builds the archives.
 Before the tests, `scripts/fetch-ci-pi.py` installs the published pi host v0.9.2 for the runner, and the tests run with `PI_REQUIRE_E2E=1` (see [Real-pi tests](#real-pi-tests)).
-Linux builds use `cargo-zigbuild` 0.24.0 and Zig 0.15.2.
+Linux builds use `cargo-zigbuild` 0.25.1 and Zig 0.15.2. Rust 1.101 passes `-mfix-cortex-a53-843419` to the linker for `aarch64-unknown-linux-musl`. Zig 0.15.2 rejects it, and cargo-zigbuild drops it from 0.25.0.
 The `index` job writes `SHA256SUMS` with `sha256sum`. It then runs `marketplace-index` to write `index.json`.
 
 The `sign` job uses the `release` environment, whose deployment policy permits `v*` tags and the `main` branch (automatic runs deploy from `main`).
