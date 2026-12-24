@@ -22,7 +22,7 @@ python3 -m pi_agent_bench report results/run.jsonl --baseline base --fail-on-reg
 
 Use `--tiers solo` to measure each extension alone. A change that slows any tier needs a fix before it ships.
 
-CI runs one round of every tier and both suites with a debug build of this branch. It fails when a scripted turn does not complete, not on timing. Shared runners are too noisy for timing gates.
+The CI job `real-pi` on Ubuntu runs one round of every tier and both suites with a debug build of this branch and the current pi release. It fails when a scripted turn does not complete, not on timing. Shared runners are too noisy for timing gates.
 
 ### What extensions cost pi
 
