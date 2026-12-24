@@ -113,6 +113,10 @@ async fn outside_iterm2_nothing_is_written() {
     }));
     let init = host.initialize().await;
     assert_eq!(init["commands"][0]["name"], "terminal-setup");
+    assert!(
+        init.get("events").is_none(),
+        "pi needs to send no events: {init}"
+    );
     event(&mut host, 1, "agent_start", "working").await;
     host.expect_response(1).await;
     host.request(2, "shutdown", json!({})).await;
