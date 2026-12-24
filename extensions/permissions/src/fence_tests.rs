@@ -164,7 +164,7 @@ fn local_directories_count_only_while_git_reports_the_local_file_untracked() {
     );
     assert!(local_is_users(&fx.cwd), "untracked in a repository");
     assert_eq!(read(&fx, &fx.load(true), &shared.join("a.txt")), None);
-    assert!(git(&fx.cwd, &["add", ".claude/settings.local.json"]));
+    assert!(git(&fx.cwd, &["add", "-f", ".claude/settings.local.json"]));
     assert!(!local_is_users(&fx.cwd), "tracked");
     assert!(denied(read(&fx, &fx.load(true), &shared.join("a.txt"))));
     std::fs::remove_dir_all(fx.cwd.join(".git")).unwrap();
