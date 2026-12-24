@@ -25,10 +25,6 @@ enum Outcome {
     Abort,
 }
 
-fn stage_due(entries: &[Value], current: Option<u64>, custom_type: &str, threshold: u64) -> bool {
-    stage_tokens(entries, current, custom_type) >= threshold
-}
-
 /// Real growth since the stage's anchor when measurable, else the raw estimate.
 pub fn stage_tokens(entries: &[Value], current: Option<u64>, custom_type: &str) -> u64 {
     current
@@ -36,18 +32,13 @@ pub fn stage_tokens(entries: &[Value], current: Option<u64>, custom_type: &str) 
         .unwrap_or_else(|| raw_tokens_since_coverage(entries, custom_type))
 }
 
-pub fn any_stage_due(entries: &[Value], config: &Config, current: Option<u64>) -> bool {
-    stage_due(
-        entries,
-        current,
-        OM_OBSERVATIONS_RECORDED,
-        config.observe_after_tokens,
-    ) || stage_due(
-        entries,
-        current,
-        OM_REFLECTIONS_RECORDED,
-        config.reflect_after_tokens,
-    )
+/// Tokens left before the first stage is due; zero when one is due.
+pub fn stage_headroom(entries: &[Value], config: &Config, current: Option<u64>) -> u64 {
+    let left = |custom_type, threshold: u64| {
+        threshold.saturating_sub(stage_tokens(entries, current, custom_type))
+    };
+    left(OM_OBSERVATIONS_RECORDED, config.observe_after_tokens)
+        .min(left(OM_REFLECTIONS_RECORDED, config.reflect_after_tokens))
 }
 
 pub(crate) async fn worker_notice<H: MemoryHost>(host: &H, ctx: &PipelineCtx<'_>, message: String) {
