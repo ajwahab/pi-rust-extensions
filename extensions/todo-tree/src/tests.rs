@@ -399,6 +399,73 @@ async fn user_notes_reach_the_selected_boundary_once_and_survive_reload() {
     }
 }
 
+fn guide(reply: &Value) -> Option<&str> {
+    reply["patch"]["systemPromptOptions"]["sections"]["todo_tree"].as_str()
+}
+
+async fn start_reply(config: Config, fields: Value) -> Value {
+    let tmp = TempDir::new().unwrap();
+    let mut host = TestHost::start(extension(config, Scope::default()))
+        .agent_dir(tmp.path().display().to_string());
+    host.initialize().await;
+    event(&mut host, "session_start", json!({})).await;
+    let fields = json!({"name":"before_agent_start","event":fields});
+    let reply = request(&mut host, "event", fields).await;
+    host.finish().await.unwrap();
+    reply
+}
+
+#[tokio::test]
+async fn guide_follows_the_setting_and_the_active_tools() {
+    let on = Config {
+        guide: true,
+        ..Config::default()
+    };
+    let tools = |names: Value| json!({"systemPromptOptions":{"selectedTools":names}});
+    assert!(guide(&start_reply(Config::default(), json!({})).await).is_none());
+    let every = start_reply(on.clone(), json!({})).await;
+    let every = guide(&every).unwrap();
+    assert!(
+        every.contains("`todo_tree`") && every.contains("todoId"),
+        "{every}"
+    );
+    let alone = start_reply(on.clone(), tools(json!(["todo_tree"]))).await;
+    assert!(!guide(&alone).unwrap().contains("todoId"));
+    let inactive = start_reply(on.clone(), tools(json!(["read", "subagent"]))).await;
+    assert!(inactive["patch"].is_null(), "{inactive}");
+    let replaced = Config {
+        override_todo: true,
+        ..on
+    };
+    let stock = start_reply(replaced, tools(json!(["todo", "subagent"]))).await;
+    assert!(guide(&stock).unwrap().contains("`todo`"));
+}
+
+#[tokio::test]
+async fn guide_and_pending_notes_share_the_start_reply() {
+    let tmp = TempDir::new().unwrap();
+    let config = Config {
+        guide: true,
+        ..Config::default()
+    };
+    let mut host = TestHost::start(extension(config, Scope::default()))
+        .agent_dir(tmp.path().display().to_string());
+    host.initialize().await;
+    event(&mut host, "session_start", json!({})).await;
+    call(&mut host, json!({"action":"create","subject":"Ship"})).await;
+    let note = json!({"name":"todo-tree","args":"comment 1 Use staging"});
+    request(&mut host, "command.run", note).await;
+    let start = json!({"name":"before_agent_start","event":{}});
+    let reply = request(&mut host, "event", start).await;
+    assert!(guide(&reply).is_some(), "{reply}");
+    assert!(
+        reply["result"]["message"]["content"]
+            .to_string()
+            .contains("Use staging")
+    );
+    host.finish().await.unwrap();
+}
+
 #[tokio::test]
 async fn next_turn_preserves_other_extensions_drafts_and_continuation() {
     let tmp = TempDir::new().unwrap();

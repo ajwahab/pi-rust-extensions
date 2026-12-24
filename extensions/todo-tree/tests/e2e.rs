@@ -21,7 +21,7 @@ fn native_tree_rolls_up_and_replaces_todo_only_on_request() {
             )
             .file(
                 "agent/ext/todo-tree.json",
-                json!({"overrideTodo": replace}).to_string(),
+                json!({"overrideTodo": replace, "guide": true}).to_string(),
             )
             .turns([
                 Turn::tool_call(name, json!({"action":"create","subject":"Ship"})),
@@ -44,6 +44,11 @@ fn native_tree_rolls_up_and_replaces_todo_only_on_request() {
             tools.contains(&"todo_tree".to_owned()),
             !replace,
             "{tools:?}"
+        );
+        let prompt = output.system_prompt(0);
+        assert!(
+            prompt.contains("<todo_tree>") && prompt.contains(&format!("on `{name}` as a tree")),
+            "{prompt}"
         );
         let results = output.tool_results(name);
         assert_eq!(results.len(), 5, "{}", output.stdout);

@@ -150,6 +150,9 @@ fn settings_adjust_in_both_directions_and_honor_limits() {
     let next = Notifications.adjust(config.clone(), false);
     assert_eq!(next.notify, Notify::NextItem);
     assert_eq!(Notifications.adjust(next, true), config);
+    let guided = Guide.adjust(config.clone(), false);
+    assert!(guided.guide);
+    assert_eq!(Guide.adjust(guided, true), config);
     let mut view = View::default();
     view.key(&Key::Char('s'), &board(), &config);
     let Action::Save(changed) = view.key(&Key::Enter, &board(), &config) else {

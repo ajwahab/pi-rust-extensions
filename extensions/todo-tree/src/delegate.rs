@@ -3,7 +3,7 @@ use std::path::Path;
 use pi_ext_sdk::{Error, Result, bail};
 
 use crate::board::{Board, Scope};
-use crate::{Config, disk};
+use crate::{Config, disk, tool_name};
 
 #[derive(Clone, Debug)]
 pub struct Assignment {
@@ -22,7 +22,7 @@ pub fn delegate(
     let session = std::env::var("PI_TODO_TREE_SESSION").unwrap_or_else(|_| session.to_owned());
     let path = disk::board_path(dir, &session)?;
     let replace = Config::load(dir).override_todo;
-    let tool = if replace { "todo" } else { "todo_tree" };
+    let tool = tool_name(replace);
     if !active.iter().any(|n| n == tool) || (replace && active.iter().any(|n| n == "todo_tree")) {
         bail!(
             "todoId needs the active {tool} tool. Run /reload after changing Todo Tree settings."
