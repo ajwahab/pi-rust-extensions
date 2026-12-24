@@ -230,7 +230,7 @@
       "binary": "pi-rust-ext-extra",
       "displayName": "Recap",
       "description": "Recaps that keep the latest state of the work in view after background runs and long work: the agent leaves one with the recap tool, or a model or the session writes one. A chat card and an optional widget in the TUI, and a message in Paseo, Zed, and other RPC and ACP clients.",
-      "version": "0.5.36",
+      "version": "0.5.38",
       "args": [
         "recap"
       ],
@@ -297,7 +297,7 @@
       "name": "subagents",
       "displayName": "Subagents",
       "description": "Delegate tasks to child pi agents (explore, build, advisor, custom) in the foreground, background, or in parallel.",
-      "version": "0.5.36",
+      "version": "0.5.38",
       "args": [
         "subagents"
       ],
@@ -325,7 +325,7 @@
       "name": "todo",
       "displayName": "Todo",
       "description": "Phased todo plans with dependencies, per-subagent scopes, a widget above the editor, and /todos.",
-      "version": "0.5.36",
+      "version": "0.5.38",
       "args": [
         "todo"
       ],
@@ -338,7 +338,7 @@
       "name": "todo-tree",
       "displayName": "Todo Tree",
       "description": "Nested todos, scoped delegation, comments, progress and settings in /todo-tree, with an optional replacement for todo.",
-      "version": "0.5.36",
+      "version": "0.5.38",
       "args": [
         "todo-tree"
       ],

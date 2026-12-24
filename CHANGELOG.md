@@ -2,6 +2,16 @@
 
 All notable changes to pi-rust-extensions are documented here. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, breaking changes bump the minor version.
 
+## [0.5.38] - 2026-12-24
+
+### Added
+
+- **todo-tree:** change settings without the panel ([1dbb9ab](https://github.com/yannelli/pi-rust-extensions/commit/1dbb9ab4f65322f3805a842106cf9b4ecfe50a2e))
+
+### Fixed
+
+- **recap:** wrap the widget headline ([9b518c8](https://github.com/yannelli/pi-rust-extensions/commit/9b518c827864d0e331eb3233e4cf9c45b0b7d962))
+
 ## [0.5.37] - 2026-12-24
 
 ### Fixed
