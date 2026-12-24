@@ -12,7 +12,7 @@ use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::config::{Config, ToolCommand};
-use crate::group::{Group, Live};
+use crate::group::{Group, Live, spawn};
 use crate::{detection, diagnostics, lsp};
 
 pub const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
@@ -283,8 +283,8 @@ async fn execute(
             std::env::join_paths(paths).map_err(|error| error.to_string())?,
         );
     }
-    let mut child = command
-        .spawn()
+    let mut child = spawn(&mut command)
+        .await
         .map_err(|error| format!("{}: {error}", tool.command))?;
     let mut group = Group::new(child.id(), live);
     let stdout = child.stdout.take().ok_or("Missing stdout")?;

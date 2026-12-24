@@ -8,7 +8,7 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::config::LspServer;
-use crate::group::{Group, Live};
+use crate::group::{Group, Live, spawn};
 
 #[path = "lsp_wire.rs"]
 mod wire;
@@ -51,8 +51,8 @@ pub async fn diagnostics(
         .kill_on_drop(true);
     #[cfg(unix)]
     command.process_group(0);
-    let mut child = command
-        .spawn()
+    let mut child = spawn(&mut command)
+        .await
         .map_err(|e| format!("failed to start {}: {e}", server.command))?;
     let mut group = Group::new(child.id(), live);
     let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {

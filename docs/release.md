@@ -40,7 +40,7 @@ Both binaries support these targets:
 Each target produces two archives: `pi-rust-ext-<target>.tar.gz` and `pi-rust-ext-extra-<target>.tar.gz` (Windows uses `.zip`). Each archive contains only its own binary (`.exe` on Windows), `LICENSE`, and `README.md` at the root.
 
 The workflow runs `cargo test --workspace --locked` before it builds the archives.
-Before the tests, `scripts/fetch-ci-pi.py` installs the published pi host v0.9.2 for the runner, and the tests run with `PI_REQUIRE_E2E=1` (see [Real-pi tests](#real-pi-tests)).
+Before the tests, `scripts/fetch-ci-pi.py` installs the oldest supported pi host (v0.9.2) for the runner, and the tests run with `PI_REQUIRE_E2E=1` (see [Real-pi tests](#real-pi-tests)). CI also runs them with the current pi release before the release starts.
 Linux builds use `cargo-zigbuild` 0.25.1 and Zig 0.15.2. Rust 1.101 passes `-mfix-cortex-a53-843419` to the linker for `aarch64-unknown-linux-musl`. Zig 0.15.2 rejects it, and cargo-zigbuild drops it from 0.25.0.
 The `index` job writes `SHA256SUMS` with `sha256sum`. It then runs `marketplace-index` to write `index.json`.
 
@@ -118,14 +118,21 @@ Tests that start pi call `pi_ext_e2e::pi_bin_or_skip`:
 | `PI_BIN` set to an executable file | The test runs that pi |
 | Neither set, and the default `pi-dev` path is missing | The test prints `skipping: pi binary ...` and passes |
 
-CI (`check` on Ubuntu and macOS) and the release `test` job do the following:
+CI runs the real-pi tests with two hosts on Ubuntu and macOS:
 
-1. `python3 scripts/fetch-ci-pi.py --dest "$RUNNER_TEMP/pi-host"` takes the `yannelli/pi-rust` release `v0.9.2` asset for the runner (`aarch64-apple-darwin`, `x86_64-apple-darwin`, or the Linux musl builds).
+| Job | `--host` | pi release | Why |
+| --- | --- | --- | --- |
+| `check`, and the release `test` job | `minimum` | `v0.9.2` | `minPiVersion` of `marketplace.json`, the oldest pi the catalog supports |
+| `real-pi` | `current` | `v0.13.9` | The newest pi release, which most users run. This job also replays [pi-agent-bench](benchmarks.md) sessions. |
+
+Each job does the following:
+
+1. `python3 scripts/fetch-ci-pi.py --host <minimum|current> --dest "$RUNNER_TEMP/pi-host"` takes that release's asset for the runner (`aarch64-apple-darwin`, `x86_64-apple-darwin`, or the Linux musl builds). It fails when the `minimum` host is not `minPiVersion`.
 2. It checks the asset against the pinned SHA-256, the release API digest, and `SHA256SUMS`, and extracts only the regular file `pi`.
 3. It runs `pi --version`, then appends `PI_BIN` and `PI_HOST_SHA256` to `$GITHUB_ENV`.
 4. The workspace tests then run with `PI_REQUIRE_E2E=1`.
 
-To change the host release, update `TAG` and `PINNED` in the script from a verified release.
+After a pi release, point `current` in `HOSTS` of the script at it, with the SHA-256 of its four archives and `SHA256SUMS` from the release API digests. When `minPiVersion` changes, change `minimum` with it.
 
 The CI job `lens-exit` (Ubuntu and macOS) runs `python3 scripts/lens_probe/check.py --pi "$PI_BIN" --pi-sha256 "$PI_HOST_SHA256" --marketplace-tag v0.3.0 --out <new dir>`:
 

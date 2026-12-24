@@ -37,12 +37,48 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
         timeout-minutes: 15
-      - name: Fetch the published pi host
+      - name: Fetch the oldest supported pi host (minPiVersion)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/fetch-ci-pi.py --dest "$RUNNER_TEMP/pi-host"
+        run: python3 scripts/fetch-ci-pi.py --host minimum --dest "$RUNNER_TEMP/pi-host"
         timeout-minutes: 10
       # PI_REQUIRE_E2E makes every real-pi test run against PI_BIN instead of skipping.
+      - run: cargo test --workspace --locked --no-fail-fast
+        timeout-minutes: 30
+        env:
+          PI_REQUIRE_E2E: "1"
+      - name: Validate marketplace.json with the index generator
+        run: cargo test --locked -p marketplace-index tests::repository_catalog_is_valid -- --exact
+        timeout-minutes: 5
+      - run: bash -n scripts/verify-release.sh scripts/test-verify-release.sh
+      - name: Verify a local signed release
+        run: bash scripts/test-verify-release.sh
+        timeout-minutes: 10
+
+
+  # The real-pi tests again with the newest pi release, which most users run.
+  real-pi:
+    name: real-pi (current, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Fetch the current pi host
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/fetch-ci-pi.py --host current --dest "$RUNNER_TEMP/pi-host"
+        timeout-minutes: 10
       - run: cargo test --workspace --locked --no-fail-fast
         timeout-minutes: 30
         env:
@@ -65,13 +101,6 @@ jobs:
           python3 -B -m pi_agent_bench stage "$GITHUB_WORKSPACE" "$RUNNER_TEMP/builds/debug" --profile debug
           python3 -B -m pi_agent_bench run --pi "$PI_BIN" --rounds 1 --warmup 0 "$RUNNER_TEMP/builds/debug" > "$RUNNER_TEMP/agent.jsonl"
           python3 -B -m pi_agent_bench report "$RUNNER_TEMP/agent.jsonl" --baseline debug
-      - name: Validate marketplace.json with the index generator
-        run: cargo test --locked -p marketplace-index tests::repository_catalog_is_valid -- --exact
-        timeout-minutes: 5
-      - run: bash -n scripts/verify-release.sh scripts/test-verify-release.sh
-      - name: Verify a local signed release
-        run: bash scripts/test-verify-release.sh
-        timeout-minutes: 10
 
   # Windows-only code paths (hook shells, process-tree kill) are not compiled on the other runners.
   hooks-windows:
@@ -96,6 +125,10 @@ jobs:
           cargo test -p pi-ext-background-tasks --lib --locked --
           notify_tests:: protocol_tests::a_resume_ protocol_tests::a_notification_already_
         timeout-minutes: 5
+      # No real-pi test starts an extension on Windows, so this covers the SDK's stdio there.
+      - name: Run an extension over OS pipes on Windows
+        run: cargo test -p pi-ext-e2e --test stdio --locked
+        timeout-minutes: 10
 
   lens-exit:
     name: lens exit (${{ matrix.os }})

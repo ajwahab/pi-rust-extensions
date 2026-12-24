@@ -200,6 +200,26 @@ pub(crate) fn executable(project: &Project, name: &str, text: &str) -> PathBuf {
     path
 }
 
+/// Linux refuses to run a file that is open for writing (`ETXTBSY`) until the writer closes it.
+#[cfg(unix)]
+#[tokio::test]
+async fn spawn_waits_for_a_tool_that_is_still_open_for_writing() {
+    let project = Project::new();
+    let path = executable(&project, "tool", "#!/bin/sh\nexit 0\n");
+    let writer = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        drop(writer);
+    });
+    let mut command = tokio::process::Command::new(&path);
+    let mut child = crate::group::spawn(&mut command).await.unwrap();
+    assert!(child.wait().await.unwrap().success());
+    release.join().unwrap();
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn fake_pipeline_formats_then_lints_and_clears_findings() {

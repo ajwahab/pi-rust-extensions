@@ -3,6 +3,22 @@ use std::collections::HashSet;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+/// `ETXTBSY` means a child forked elsewhere still holds a just-written tool open for writing
+/// until it execs, so the spawn waits briefly and tries again.
+pub async fn spawn(
+    command: &mut tokio::process::Command,
+) -> std::io::Result<tokio::process::Child> {
+    for wait_ms in [10, 50, 200] {
+        match command.spawn() {
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                tokio::time::sleep(std::time::Duration::from_millis(wait_ms)).await
+            }
+            spawned => return spawned,
+        }
+    }
+    command.spawn()
+}
+
 /// Process groups of one extension instance that are still running.
 #[derive(Clone, Default)]
 pub struct Live(Arc<Mutex<HashSet<u32>>>);
