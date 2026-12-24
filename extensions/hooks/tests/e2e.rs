@@ -11,7 +11,7 @@ fn pre_tool_use_hook_denies_bash_in_pi() {
         "hooks": [{ "type": "command", "command": "cat > /dev/null; echo 'denied by hook' >&2; exit 2" }]
     }] } });
     std::fs::write(claude.path().join("settings.json"), settings.to_string()).unwrap();
-    let output = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext"))
+    let output = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext-extra"))
         .args(["hooks"])
         .env("CLAUDE_CONFIG_DIR", claude.path().display().to_string())
         .pi_args(["--hooks-trust-all"])

@@ -2,7 +2,7 @@
 
 Created 2026-10-30. Last updated 2026-11-04.
 
-A Rust port of the pi package `pi-observational-memory` 3.1.4 for pi-rust native extensions. Run it as `pi-rust-ext observational-memory`.
+A Rust port of the pi package `pi-observational-memory` 3.1.4 for pi-rust native extensions. Run it as `pi-rust-ext-extra observational-memory`.
 
 During a session, three background workers keep a memory ledger in custom session entries:
 

@@ -1,6 +1,6 @@
 # Release
 
-Created 2026-10-29. Last updated 2026-11-02.
+Created 2026-10-29. Last updated 2026-12-24.
 
 ## Start a release
 
@@ -21,7 +21,9 @@ Run the workflow by hand with `bump` (`auto`, `patch`, `minor`, or `major`) and 
 
 ## What the workflow does
 
-The workflow builds `pi-rust-ext` for these targets:
+The workflow builds both binaries with `cargo build --release --locked -p pi-rust-ext --bins` (or `cargo zigbuild` on Linux). To build only `pi-rust-ext` locally without the extra dependencies, add `--no-default-features`.
+
+Both binaries support these targets:
 
 | Target | Build tool |
 | --- | --- |
@@ -31,9 +33,7 @@ The workflow builds `pi-rust-ext` for these targets:
 | `aarch64-unknown-linux-musl` | cargo-zigbuild |
 | `x86_64-pc-windows-msvc` | Cargo |
 
-Each build becomes `pi-rust-ext-<target>.tar.gz`, or `.zip` for Windows.
-The archive root holds the binary, `LICENSE`, and `README.md`.
-The binary is `pi-rust-ext`, or `pi-rust-ext.exe` on Windows.
+Each target produces two archives: `pi-rust-ext-<target>.tar.gz` and `pi-rust-ext-extra-<target>.tar.gz` (Windows uses `.zip`). Each archive contains only its own binary (`.exe` on Windows), `LICENSE`, and `README.md` at the root.
 
 The workflow runs `cargo test --workspace --locked` before it builds the archives.
 Before the tests, `scripts/fetch-ci-pi.py` installs the published pi host v0.9.2 for the runner, and the tests run with `PI_REQUIRE_E2E=1` (see [Real-pi tests](#real-pi-tests)).
@@ -63,7 +63,7 @@ Inputs:
 
 - `marketplace.json`: the catalog described below.
 - `<tag>`: must be `v` plus the workspace version.
-- `<archive-dir>`: must contain the 5 archives and a `SHA256SUMS` file in `sha256sum` format.
+- `<archive-dir>`: must contain all 10 archives and a `SHA256SUMS` file in `sha256sum` format.
 
 The generator reads digests from `SHA256SUMS` and sizes from the archive files.
 
@@ -77,7 +77,9 @@ The generator reads digests from `SHA256SUMS` and sizes from the archive files.
 Each extension needs `name`, `displayName`, and `description`.
 The optional `version` defaults to the workspace version. The optional `args` defaults to `[name]`; its first item must be the name.
 The optional `tags` field holds an array of strings.
-The generator sets `binary` and `platforms`. It rejects unknown fields.
+The optional `binary` defaults to `pi-rust-ext`. Set it to `pi-rust-ext-extra` for extensions that add third-party dependencies beyond the SDK. The generator sets `platforms` and rejects unknown binaries and fields.
+
+Register each extension in the matching dispatcher in `crates/pi-rust-ext/src/`: `main.rs` for the default group or `extra.rs` for the extra group. Add extra dependencies as optional dependencies under the `extra` feature in `crates/pi-rust-ext/Cargo.toml`. Run `cargo test --locked -p pi-rust-ext --bins` to check both dispatch tables against the catalog.
 
 Validation:
 
@@ -92,7 +94,7 @@ scripts/verify-release.sh v0.1.0
 
 The script downloads `index.json` and `index.json.sig`. It checks the signature against the public key.
 It checks `protocolVersion` is 1 and `minPiVersion` is a SemVer string without build metadata.
-It then downloads each archive and checks its SHA-256 and size.
+It checks that each extension references a listed binary, then downloads and checks the SHA-256 and size of each archive. It also accepts earlier releases that list only `pi-rust-ext`.
 It needs OpenSSL 3, `jq`, `shasum`, and `curl`.
 The macOS system `openssl` is LibreSSL. On macOS, use Homebrew `openssl@3`.
 

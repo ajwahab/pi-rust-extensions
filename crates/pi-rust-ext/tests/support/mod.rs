@@ -92,7 +92,7 @@ pub fn configured_search(config: Value) -> (pi_ext_e2e::TempDir, std::path::Path
     let script = format!(
         "#!/bin/sh\nset -eu\nmkdir -p \"$PI_CODING_AGENT_DIR/ext\"\ncp {} \"$PI_CODING_AGENT_DIR/ext/web-search.json\"\nexec {} \"$@\"\n",
         quote(config_path.to_str().unwrap()),
-        quote(env!("CARGO_BIN_EXE_pi-rust-ext")),
+        quote(env!("CARGO_BIN_EXE_pi-rust-ext-extra")),
     );
     std::fs::write(&wrapper, script).unwrap();
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();

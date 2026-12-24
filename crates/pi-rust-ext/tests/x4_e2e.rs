@@ -4,7 +4,7 @@ use pi_ext_e2e::{Run, Turn, json, pi_bin_or_skip};
 mod support;
 
 fn run(extension: &str, tool: &str, params: pi_ext_e2e::Value) -> pi_ext_e2e::Output {
-    Run::new(env!("CARGO_BIN_EXE_pi-rust-ext"))
+    Run::new(env!("CARGO_BIN_EXE_pi-rust-ext-extra"))
         .args([extension])
         .turns([
             Turn::tool_call(tool, params),
@@ -103,7 +103,7 @@ fn chrome_tools_stay_inactive_without_session_authorization() {
     if pi_bin_or_skip().is_none() {
         return;
     }
-    let output = Run::new(env!("CARGO_BIN_EXE_pi-rust-ext"))
+    let output = Run::new(env!("CARGO_BIN_EXE_pi-rust-ext-extra"))
         .args(["chrome"])
         .turns([Turn::text("Chrome requires session authorization.")])
         .prompt("Describe the available tools.")

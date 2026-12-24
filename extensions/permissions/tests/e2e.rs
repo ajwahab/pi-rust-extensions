@@ -8,7 +8,7 @@ fn deny_rule_blocks_bash_and_the_model_sees_the_reason() {
     let claude = tempfile::tempdir().unwrap();
     let settings = json!({ "permissions": { "deny": ["Bash(echo *)"] } });
     std::fs::write(claude.path().join("settings.json"), settings.to_string()).unwrap();
-    let output = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext"))
+    let output = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext-extra"))
         .args(["permissions"])
         .env("CLAUDE_CONFIG_DIR", claude.path().display().to_string())
         .file(
@@ -55,7 +55,7 @@ fn read_deny_blocks_bash_cat_of_the_file_and_the_model_never_sees_it() {
     let claude = tempfile::tempdir().unwrap();
     let settings = json!({ "permissions": { "deny": ["Read(./.env)"] } });
     std::fs::write(claude.path().join("settings.json"), settings.to_string()).unwrap();
-    let output = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext"))
+    let output = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext-extra"))
         .args(["permissions"])
         .env("CLAUDE_CONFIG_DIR", claude.path().display().to_string())
         .file("work/.env", format!("SECRET={sentinel}\n"))
@@ -99,7 +99,7 @@ fn codex_run(rules: &str) -> (tempfile::TempDir, Run) {
     let codex = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(codex.path().join("rules")).unwrap();
     std::fs::write(codex.path().join("rules/default.rules"), rules).unwrap();
-    let run = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext"))
+    let run = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext-extra"))
         .args(["permissions"])
         .env("CODEX_HOME", codex.path().display().to_string());
     (codex, run)
@@ -302,7 +302,7 @@ fn a_write_to_a_claude_protected_path_is_blocked_without_a_ui_even_with_an_allow
     let settings =
         json!({ "permissions": { "defaultMode": "acceptEdits", "allow": ["Edit(./.claude/**)"] } });
     std::fs::write(claude.path().join("settings.json"), settings.to_string()).unwrap();
-    let output = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext"))
+    let output = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext-extra"))
         .args(["permissions"])
         .env("CLAUDE_CONFIG_DIR", claude.path().display().to_string())
         .turns([
@@ -347,7 +347,7 @@ fn a_claude_read_block_refuses_a_read_outside_the_cwd_and_keeps_reads_inside() {
     let claude = tempfile::tempdir().unwrap();
     let settings = json!({ "permissions": { "blockReadsOutsideWorkingDirectories": true } });
     std::fs::write(claude.path().join("settings.json"), settings.to_string()).unwrap();
-    let output = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext"))
+    let output = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext-extra"))
         .args(["permissions"])
         .env("CLAUDE_CONFIG_DIR", claude.path().display().to_string())
         .file("agent/outside.txt", "E2E_OUTSIDE_SENTINEL\n")

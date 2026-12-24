@@ -28,12 +28,14 @@ trap 'rm -rf "$work"' EXIT
 release="$work/release"
 mkdir "$release"
 targets="aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-msvc"
-for target in $targets; do
-  case "$target" in
-    *-windows-*) name="pi-rust-ext-$target.zip" ;;
-    *) name="pi-rust-ext-$target.tar.gz" ;;
-  esac
-  printf 'placeholder archive for %s\n' "$target" > "$release/$name"
+for binary in pi-rust-ext pi-rust-ext-extra; do
+  for target in $targets; do
+    case "$target" in
+      *-windows-*) name="$binary-$target.zip" ;;
+      *) name="$binary-$target.tar.gz" ;;
+    esac
+    printf 'placeholder archive for %s\n' "$binary-$target" > "$release/$name"
+  done
 done
 (cd "$release" && shasum -a 256 pi-rust-ext-* > SHA256SUMS)
 
@@ -85,8 +87,29 @@ expect_fail() {
   fi
 }
 
-expect_pass "valid release" --public-key "$public_key" "$tag" "$release"
+expect_pass "valid two-binary release" --public-key "$public_key" "$tag" "$release"
 expect_fail "default key rejects throwaway signature" "signature is not valid" "$tag" "$release"
+
+dir="$(fresh)"
+edit_index "$dir" 'del(.binaries["pi-rust-ext-extra"]) | .extensions[].binary = "pi-rust-ext"'
+rm "$dir"/pi-rust-ext-extra-*
+sign "$dir"
+expect_pass "legacy single-binary release" --public-key "$public_key" "$tag" "$dir"
+
+dir="$(fresh)"
+edit_index "$dir" '.binaries["../pi-rust-ext-extra"] = .binaries["pi-rust-ext-extra"]'
+sign "$dir"
+expect_fail "unsafe binary name" "invalid binary name" --public-key "$public_key" "$tag" "$dir"
+
+dir="$(fresh)"
+edit_index "$dir" 'del(.binaries["pi-rust-ext-extra"])'
+sign "$dir"
+expect_fail "dangling extension binary" "extension references a missing" --public-key "$public_key" "$tag" "$dir"
+
+dir="$(fresh)"
+edit_index "$dir" 'del(.binaries["pi-rust-ext-extra"]["x86_64-unknown-linux-musl"])'
+sign "$dir"
+expect_fail "missing secondary target" "pi-rust-ext-extra: index does not list 5 targets" --public-key "$public_key" "$tag" "$dir"
 
 dir="$(fresh)"
 edit_index "$dir" '.minPiVersion = "1.2.3-rc.1"'
@@ -130,7 +153,7 @@ expect_fail "replaced signature" "signature is not valid" --public-key "$public_
 
 first="pi-rust-ext-aarch64-apple-darwin.tar.gz"
 dir="$(fresh)"
-printf 'placeholder archive for aarch64-apple-darwiX\n' > "$dir/$first"
+printf 'placeholder archive for pi-rust-ext-aarch64-apple-darwiX\n' > "$dir/$first"
 expect_fail "archive content changed" "$first: SHA-256" --public-key "$public_key" "$tag" "$dir"
 
 dir="$(fresh)"
@@ -142,6 +165,25 @@ dir="$(fresh)"
 edit_index "$dir" '.binaries["pi-rust-ext"]["aarch64-apple-darwin"].size += 1'
 sign "$dir"
 expect_fail "re-signed wrong size" "$first: size" --public-key "$public_key" "$tag" "$dir"
+
+extra="pi-rust-ext-extra-x86_64-pc-windows-msvc.zip"
+dir="$(fresh)"
+rm "$dir/$extra"
+expect_fail "missing secondary archive" "missing archive: $extra" --public-key "$public_key" "$tag" "$dir"
+
+dir="$(fresh)"
+cp "$dir/pi-rust-ext-x86_64-pc-windows-msvc.zip" "$dir/$extra"
+expect_fail "swapped secondary archive" "$extra: SHA-256" --public-key "$public_key" "$tag" "$dir"
+
+dir="$(fresh)"
+edit_index "$dir" '.binaries["pi-rust-ext-extra"]["x86_64-pc-windows-msvc"].url = .binaries["pi-rust-ext"]["x86_64-pc-windows-msvc"].url'
+sign "$dir"
+expect_fail "wrong secondary URL" "$extra: unexpected URL" --public-key "$public_key" "$tag" "$dir"
+
+dir="$(fresh)"
+edit_index "$dir" '.binaries["pi-rust-ext-extra"]["x86_64-pc-windows-msvc"].size += 1'
+sign "$dir"
+expect_fail "wrong secondary size" "$extra: size" --public-key "$public_key" "$tag" "$dir"
 
 if [ "$failures" -ne 0 ]; then
   echo "test-verify-release: $failures case(s) failed" >&2

@@ -12,7 +12,7 @@ fn pi_uses_a_discovered_ollama_model() {
         return;
     }
     let mock = MockOllama::start(&["qwen3:8b"]);
-    let output = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext"))
+    let output = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext-extra"))
         .args(["ollama"])
         .env("OLLAMA_HOST", mock.url())
         .settings(json!({"defaultProvider": "ollama", "defaultModel": "qwen3:8b"}))

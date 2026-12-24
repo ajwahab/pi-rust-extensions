@@ -6,43 +6,71 @@ license.workspace = true
 repository.workspace = true
 rust-version = "1.89"
 publish.workspace = true
+default-run = "pi-rust-ext"
+
+[features]
+default = ["extra"]
+extra = [
+    "dep:pi-ext-chrome",
+    "dep:pi-ext-compactor",
+    "dep:pi-ext-computer-use",
+    "dep:pi-ext-hooks",
+    "dep:pi-ext-observational-memory",
+    "dep:pi-ext-ollama",
+    "dep:pi-ext-permissions",
+    "dep:pi-ext-recap",
+    "dep:pi-ext-subscription-router",
+    "dep:pi-ext-timers",
+    "dep:pi-ext-tool-results",
+    "dep:pi-ext-typesafe",
+    "dep:pi-ext-web-search",
+]
 
 [[bin]]
 name = "pi-rust-ext"
 path = "src/main.rs"
 
+[[bin]]
+name = "pi-rust-ext-extra"
+path = "src/extra.rs"
+required-features = ["extra"]
+
+[[test]]
+name = "x4_e2e"
+required-features = ["extra"]
+
 [dependencies]
-pi-ext-compactor = { path = "../../extensions/compactor" }
-pi-ext-observational-memory = { path = "../../extensions/observational-memory" }
-pi-ext-subscription-router = { path = "../../extensions/subscription-router" }
+pi-ext-compactor = { path = "../../extensions/compactor", optional = true }
+pi-ext-observational-memory = { path = "../../extensions/observational-memory", optional = true }
+pi-ext-subscription-router = { path = "../../extensions/subscription-router", optional = true }
 pi-ext-lens = { path = "../../extensions/lens" }
-pi-ext-typesafe = { path = "../../extensions/typesafe" }
+pi-ext-typesafe = { path = "../../extensions/typesafe", optional = true }
 pi-ext-background-tasks = { path = "../../extensions/background-tasks" }
 pi-ext-goal = { path = "../../extensions/goal" }
 pi-ext-rewind = { path = "../../extensions/rewind" }
 pi-ext-ssh = { path = "../../extensions/ssh" }
 pi-ext-iterm2 = { path = "../../extensions/iterm2" }
-pi-ext-ollama = { path = "../../extensions/ollama" }
+pi-ext-ollama = { path = "../../extensions/ollama", optional = true }
 pi-ext-hybrid-router = { path = "../../extensions/hybrid-router" }
 pi-ext-statusline = { path = "../../extensions/statusline" }
 pi-ext-ask-user-question = { path = "../../extensions/ask-user-question" }
 pi-ext-subagents = { path = "../../extensions/subagents" }
 pi-ext-todo-tree = { path = "../../extensions/todo-tree" }
-pi-ext-hooks = { path = "../../extensions/hooks" }
-pi-ext-permissions = { path = "../../extensions/permissions" }
+pi-ext-hooks = { path = "../../extensions/hooks", optional = true }
+pi-ext-permissions = { path = "../../extensions/permissions", optional = true }
 pi-ext-claude-marketplace = { path = "../../extensions/claude-marketplace" }
 pi-ext-context-include = { path = "../../extensions/context-include" }
 pi-ext-deferred = { path = "../../extensions/deferred" }
-pi-ext-web-search = { path = "../../extensions/web-search" }
-pi-ext-chrome = { path = "../../extensions/chrome" }
-pi-ext-computer-use = { path = "../../extensions/computer-use" }
+pi-ext-web-search = { path = "../../extensions/web-search", optional = true }
+pi-ext-chrome = { path = "../../extensions/chrome", optional = true }
+pi-ext-computer-use = { path = "../../extensions/computer-use", optional = true }
 pi-ext-compact-tui = { path = "../../extensions/compact-tui" }
-pi-ext-tool-results = { path = "../../extensions/tool-results" }
+pi-ext-tool-results = { path = "../../extensions/tool-results", optional = true }
 pi-ext-workflows = { path = "../../extensions/workflows" }
 pi-ext-simple-goal = { path = "../../extensions/simple-goal" }
-pi-ext-timers = { path = "../../extensions/timers" }
+pi-ext-timers = { path = "../../extensions/timers", optional = true }
 pi-ext-plan-mode = { path = "../../extensions/plan-mode" }
-pi-ext-recap = { path = "../../extensions/recap" }
+pi-ext-recap = { path = "../../extensions/recap", optional = true }
 
 [dev-dependencies]
 pi-ext-e2e = { path = "../pi-ext-e2e" }

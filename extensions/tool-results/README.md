@@ -4,7 +4,7 @@ Created 2026-11-04. Last updated 2026-11-04.
 
 Shrinks tool results before the model reads them. It removes terminal noise, converts JSON results to TOON or other compact forms, and stores large results behind a retrieval tool. Each feature can be turned on or off globally and for each tool.
 
-Run it as `pi-rust-ext tool-results`. It needs pi-rust 0.8.0 or later, which applies the `tool_result` patches of native extensions.
+Run it as `pi-rust-ext-extra tool-results`. It needs pi-rust 0.8.0 or later, which applies the `tool_result` patches of native extensions.
 
 ## How it works
 

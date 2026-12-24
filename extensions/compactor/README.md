@@ -2,7 +2,7 @@
 
 Created 2026-10-30. Last updated 2026-11-04.
 
-Rust port of `@pi-unipi/compactor` 3.0.0 for pi-rust (`pi-rust-ext compactor`). The extension replaces pi's compaction summary with one of two methods:
+Rust port of `@pi-unipi/compactor` 3.0.0 for pi-rust (`pi-rust-ext-extra compactor`). The extension replaces pi's compaction summary with one of two methods:
 
 - `vcc`: a lossless, zero-LLM structured summary. The extension rebuilds it from the whole session branch on each compaction. It does not merge earlier summaries. The sections are Active Work, Your Requests, Latest State, Decisions & Constraints, Files, Lessons, Project Knowledge, Commits, Open Errors, and Recent Transcript. The extension removes secrets from the summary text only. `session_recall` still finds the original text.
 - `llm`: a model-written summary through `llm.complete` with pi's summarization prompt and credentials, and the `[Active Work]` header on top.

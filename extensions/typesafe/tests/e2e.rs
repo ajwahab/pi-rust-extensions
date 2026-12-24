@@ -13,7 +13,7 @@ async fn typesafe_evaluates_through_pi_with_a_local_api() {
     let api = MockApi::start(vec![Reply::json(200, &answer)]).await;
     let url = api.url.clone();
     let output = tokio::task::spawn_blocking(move || {
-        Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext"))
+        Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext-extra"))
             .args(["typesafe"])
             .env("PI_TYPESAFE_ENABLED", "1")
             .env("TYPESAFE_API_KEY", "ts_test_0123456789abcdef")
