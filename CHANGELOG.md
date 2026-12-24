@@ -2,6 +2,16 @@
 
 All notable changes to pi-rust-extensions are documented here. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, breaking changes bump the minor version.
 
+## [0.5.36] - 2026-12-24
+
+### Added
+
+- **todo-tree:** add agent guide setting ([2a344ca](https://github.com/yannelli/pi-rust-extensions/commit/2a344ca1c3c1e9800c93bab53ff06834d6e75a7d))
+
+### Fixed
+
+- **recap:** lead recaps with the goal ([4c6677e](https://github.com/yannelli/pi-rust-extensions/commit/4c6677e4788fd3bafdd5ec2add307f9303ff032f))
+
 ## [0.5.35] - 2026-12-24
 
 ### Changed
