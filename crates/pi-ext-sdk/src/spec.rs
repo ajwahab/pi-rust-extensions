@@ -250,6 +250,15 @@ impl Suggestions {
     }
 }
 
+/// Params of `virtualModel.route`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RouteRequest {
+    pub provider: String,
+    pub id: String,
+    #[serde(default)]
+    pub request: Value,
+}
+
 #[cfg(test)]
 mod suggestion_tests {
     use super::*;
@@ -263,13 +272,4 @@ mod suggestion_tests {
         assert_eq!(merged["merge"], json!(true));
         assert_eq!(merged["prefix"], json!("@"));
     }
-}
-
-/// Params of `virtualModel.route`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct RouteRequest {
-    pub provider: String,
-    pub id: String,
-    #[serde(default)]
-    pub request: Value,
 }
