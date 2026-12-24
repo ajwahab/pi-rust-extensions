@@ -168,7 +168,7 @@ jobs:
         if: matrix.zig
         timeout-minutes: 10
         run: |
-          cargo install --locked cargo-zigbuild --version 0.24.0
+          cargo install --locked cargo-zigbuild --version 0.25.1
           python3 -m venv "$RUNNER_TEMP/zig"
           "$RUNNER_TEMP/zig/bin/pip" install --quiet ziglang==0.15.2
           echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
