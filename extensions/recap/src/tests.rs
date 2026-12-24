@@ -7,6 +7,8 @@ use crate::episode::{Episode, Item, Trigger};
 use crate::recap::{DONE, NEEDS_YOU, REPORT, Recap, SINCE, Source, ToolArgs, parse_reply};
 use crate::render;
 
+mod context;
+
 fn at(minute: u32) -> String {
     format!(
         "2026-12-22T{:02}:{:02}:00.000Z",
@@ -216,6 +218,13 @@ fn parses_the_model_reply() {
     assert_eq!(sections[1].items, ["Approve the migration"]);
     assert_eq!(sections[2].items, ["Nightly benchmark"]);
     assert!(Recap::from_model_text("  \n", None, &Episode::default()).is_none());
+
+    let (headline, _) =
+        parse_reply("**Billing export fix ready**\n\nThe export streams invoices.\nTests pass");
+    assert_eq!(
+        headline,
+        "Billing export fix ready. The export streams invoices. Tests pass"
+    );
 }
 
 #[test]
@@ -274,7 +283,7 @@ fn card_fits_the_terminal_and_expands_to_the_full_report() {
     for width in [24, 60, 140] {
         let lines = render::card(&sample(), width, &theme, false, "ctrl+o");
         let expected = width.min(100);
-        assert!(lines.len() <= 10);
+        assert!(lines.len() <= 11);
         for line in &lines {
             assert_eq!(visible_width(line), expected, "{width}: {line:?}");
         }
@@ -349,13 +358,17 @@ fn message_reads_as_plain_text_and_as_markdown() {
 
 #[test]
 fn preview_stops_at_a_sentence_before_cutting_a_word() {
-    let reply = "Every check on the background sync branch passed. It ships as 0.12.0 once the review finishes.";
-    let recap = Recap::from_model_text(reply, None, &Episode::default()).unwrap();
+    let first = "Shipping background sync for the mobile app: every check on the branch passed and the release notes are drafted.";
+    let reply = format!(
+        "{first} It ships as 0.12.0 once the review finishes, then the store build goes to testers on the beta channel overnight with crash reporting on."
+    );
+    assert!(visible_width(&reply) > 240);
+    let recap = Recap::from_model_text(&reply, None, &Episode::default()).unwrap();
     assert_eq!(
         render::message(&recap),
-        "Every check on the background sync branch passed.\n\nMore: /recap full"
+        format!("{first}\n\nMore: /recap full")
     );
-    assert!(render::full_message(&recap).contains(reply));
+    assert!(render::full_message(&recap).contains(&reply));
 }
 
 #[test]
@@ -365,14 +378,17 @@ fn long_model_replies_stay_short_even_on_narrow_screens() {
     let recap = Recap::from_model_text(&reply, None, &Episode::default()).unwrap();
     let message = render::message(&recap);
     assert_eq!(message.matches('…').count(), 4);
-    assert!(message.lines().all(|line| visible_width(line) <= 93));
+    let (headline, items) = message.split_once("\n\n").unwrap();
+    assert!(visible_width(headline) <= 240, "{headline}");
+    assert!(items.lines().all(|line| visible_width(line) <= 93));
     assert!(message.ends_with("More: /recap full"));
 
     let lines = render::card(&recap, 36, &Theme::default(), false, "alt+o");
     assert!(lines[0].contains("alt+o"));
-    assert!(lines.len() <= 10);
+    assert!(lines.len() <= 11);
     assert!(lines.iter().all(|line| visible_width(line) == 36));
-    assert!(strip(&lines[3]).contains("Needs you:"));
+    assert!(strip(&lines[3]).contains('…'), "{}", strip(&lines[3]));
+    assert!(strip(&lines[4]).contains("Needs you:"));
     assert!(render::full_message(&recap).contains(long.trim()));
 }
 

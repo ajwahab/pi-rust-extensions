@@ -13,6 +13,8 @@ use crate::recap::{DONE, NEEDS_YOU, RUNNING, Recap, Section, Source, span};
 const MAX_CARD_WIDTH: usize = 100;
 const MIN_CARD_WIDTH: usize = 20;
 const PREVIEW_ITEMS: usize = 3;
+const HEADLINE_LINES: usize = 3;
+const ITEM_LINES: usize = 2;
 
 /// `14:32 · 2 runs · 14 min · by the agent`.
 pub fn meta(recap: &Recap) -> String {
@@ -108,23 +110,23 @@ fn preview_card(
 ) -> (Vec<String>, String) {
     let preview = Preview::new(recap, PREVIEW_ITEMS);
     let mut more = preview.more;
-    let mut two_lines = |text: &str| {
+    let mut up_to = |text: &str, max: usize| {
         let mut lines = wrap(text, width);
-        if lines.len() > 2 {
+        if lines.len() > max {
             more = true;
-            lines.truncate(2);
-            lines[1] = truncate(&format!("{}…", lines[1]), width);
+            lines.truncate(max);
+            lines[max - 1] = truncate(&format!("{}…", lines[max - 1]), width);
         }
         lines
     };
-    let mut body: Vec<_> = two_lines(&preview.headline)
+    let mut body: Vec<_> = up_to(&preview.headline, HEADLINE_LINES)
         .iter()
         .map(|line| bold(line))
         .collect();
     for (title, item) in preview.items {
         let prefix = format!("{}:", label(title));
         let styled = theme.fg(mark(title).1, &bold(&prefix));
-        let mut lines = two_lines(&format!("{prefix} {item}"));
+        let mut lines = up_to(&format!("{prefix} {item}"), ITEM_LINES);
         lines[0] = lines[0].replacen(&prefix, &styled, 1);
         body.extend(lines);
     }

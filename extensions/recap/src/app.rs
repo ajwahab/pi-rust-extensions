@@ -324,7 +324,7 @@ pub fn tool_spec() -> ToolSpec {
         "properties": {
             "headline": {
                 "type": "string",
-                "description": "Outcome or blocker in 12 words or fewer."
+                "description": "The goal and current task, then where it stands, in 1 or 2 sentences under 40 words."
             },
             "done": {
                 "type": "array", "items": { "type": "string" },
@@ -332,7 +332,7 @@ pub fn tool_spec() -> ToolSpec {
             },
             "needs_you": {
                 "type": "array", "items": { "type": "string" },
-                "description": "Actions only the user can take."
+                "description": "Decisions or actions only the user can take, specific enough to act on."
             },
             "running": {
                 "type": "array", "items": { "type": "string" },

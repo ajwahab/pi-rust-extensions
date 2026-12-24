@@ -1,6 +1,8 @@
 //! The episode: the session branch from the last user message on, which a recap covers. It
 //! holds the first run and every later run that a background result, timer, or subagent started.
 
+mod earlier;
+
 use serde_json::Value;
 
 use crate::config::Config;
@@ -10,8 +12,9 @@ pub const ENTRY: &str = "recap";
 pub const TOOL: &str = "recap";
 
 const USER_LIMIT: usize = 3_000;
-const AGENT_LIMIT: usize = 1_500;
+const AGENT_LIMIT: usize = 2_000;
 const MESSAGE_LIMIT: usize = 800;
+const SUMMARY_LIMIT: usize = 2_000;
 const ERROR_LIMIT: usize = 200;
 const FILES_SHOWN: usize = 8;
 
@@ -48,6 +51,11 @@ pub enum Item {
         at: Option<i64>,
         headline: String,
     },
+    /// The summary of a compaction or of an abandoned branch.
+    Summary {
+        at: Option<i64>,
+        text: String,
+    },
 }
 
 impl Item {
@@ -58,7 +66,8 @@ impl Item {
             | Item::Tools { at, .. }
             | Item::ToolError { at, .. }
             | Item::Message { at, .. }
-            | Item::Recap { at, .. } => *at,
+            | Item::Recap { at, .. }
+            | Item::Summary { at, .. } => *at,
         }
     }
 }
@@ -75,6 +84,8 @@ pub enum Trigger {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Episode {
     pub items: Vec<Item>,
+    /// The conversation before the last user message, for the goal of the session.
+    pub earlier: Vec<Item>,
     pub started_ms: Option<i64>,
     pub ended_ms: Option<i64>,
     /// Runs that ended: assistant messages that stopped, and calls of the `recap` tool.
@@ -89,7 +100,10 @@ impl Episode {
     /// user message.
     pub fn from_branch(branch: &[Value]) -> Option<Episode> {
         let start = branch.iter().rposition(is_user_message)?;
-        let mut episode = Episode::default();
+        let mut episode = Episode {
+            earlier: earlier::items(&branch[..start]),
+            ..Episode::default()
+        };
         let (mut last_activity, mut last_recap) = (0, None);
         for (index, entry) in branch.iter().enumerate().skip(start) {
             let at = timestamp_ms(entry);
@@ -249,28 +263,38 @@ impl Episode {
     /// The episode as text for the model, within about `budget` characters: the user message
     /// first, then the newest items that fit.
     pub fn transcript(&self, budget: usize) -> String {
-        let lines: Vec<String> = self.items.iter().map(transcript_line).collect();
-        let Some((first, rest)) = lines.split_first() else {
-            return String::new();
-        };
-        let mut used = first.chars().count();
-        let mut kept: Vec<&String> = Vec::new();
-        for line in rest.iter().rev() {
-            let size = line.chars().count() + 1;
-            if used + size > budget && !kept.is_empty() {
-                break;
-            }
-            used += size;
-            kept.push(line);
-        }
-        let dropped = rest.len() - kept.len();
-        let mut out = vec![first.clone()];
-        if dropped > 0 {
-            out.push(format!("[{dropped} earlier items left out]"));
-        }
-        out.extend(kept.into_iter().rev().cloned());
-        out.join("\n")
+        fit_lines(&self.items, budget)
     }
+
+    /// The conversation before the episode in the same form: its first item, which is the
+    /// session's first request or the latest compaction summary, then the newest items that fit.
+    pub fn earlier_transcript(&self, budget: usize) -> String {
+        fit_lines(&self.earlier, budget)
+    }
+}
+
+fn fit_lines(items: &[Item], budget: usize) -> String {
+    let lines: Vec<String> = items.iter().map(transcript_line).collect();
+    let Some((first, rest)) = lines.split_first() else {
+        return String::new();
+    };
+    let mut used = first.chars().count();
+    let mut kept: Vec<&String> = Vec::new();
+    for line in rest.iter().rev() {
+        let size = line.chars().count() + 1;
+        if used + size > budget && !kept.is_empty() {
+            break;
+        }
+        used += size;
+        kept.push(line);
+    }
+    let dropped = rest.len() - kept.len();
+    let mut out = vec![first.clone()];
+    if dropped > 0 {
+        out.push(format!("[{dropped} earlier items left out]"));
+    }
+    out.extend(kept.into_iter().rev().cloned());
+    out.join("\n")
 }
 
 fn transcript_line(item: &Item) -> String {
@@ -281,7 +305,7 @@ fn transcript_line(item: &Item) -> String {
         .unwrap_or_default();
     match item {
         Item::User { text, .. } => format!("{time}User: {}", cut(text, USER_LIMIT)),
-        Item::Agent { text, .. } => format!("{time}Agent: {}", cut(text, AGENT_LIMIT)),
+        Item::Agent { text, .. } => format!("{time}Agent: {}", cut_middle(text, AGENT_LIMIT)),
         Item::Tools { calls, files, .. } => {
             let mut line = format!("{time}Agent used tools: {}", tool_counts(calls));
             if !files.is_empty() {
@@ -294,6 +318,12 @@ fn transcript_line(item: &Item) -> String {
             format!("{time}Message from {source}: {}", cut(text, MESSAGE_LIMIT))
         }
         Item::Recap { headline, .. } => format!("{time}Recap shown to the user: {headline}"),
+        Item::Summary { text, .. } => {
+            format!(
+                "{time}Summary of earlier work: {}",
+                cut(text, SUMMARY_LIMIT)
+            )
+        }
     }
 }
 
@@ -357,4 +387,20 @@ pub fn cut(text: &str, limit: usize) -> String {
     }
     let kept: String = text.chars().take(limit).collect();
     format!("{kept}… ({} more characters)", count - limit)
+}
+
+/// `text` cut to `limit` characters from its start and end. An agent message usually ends with
+/// the question or next step that the user comes back to.
+pub fn cut_middle(text: &str, limit: usize) -> String {
+    let count = text.chars().count();
+    if count <= limit {
+        return text.to_owned();
+    }
+    let half = limit / 2;
+    let head: String = text.chars().take(half).collect();
+    let tail: String = text.chars().skip(count - half).collect();
+    format!(
+        "{head} … ({} characters left out) … {tail}",
+        count - 2 * half
+    )
 }

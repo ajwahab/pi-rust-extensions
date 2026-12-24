@@ -1,16 +1,16 @@
 # recap
 
-Created 2026-12-23. Last updated 2026-12-23.
+Created 2026-12-23. Last updated 2026-12-24.
 
 Recaps that keep the latest state of the work in view. Two cases make a thread hard to read when you come back to it:
 
 - The agent writes its summary, then a background task, timer, or subagent finishes and wakes it. The agent does a few more steps and writes a short reply, and the summary is now far up in the chat.
 - The agent works for a long time, and the last message alone does not tell you where things stand.
 
-A recap covers the work since your last message. The preview shows the outcome and up to three items. Actions come first, then running jobs, then results. For example:
+A recap covers the work since your last message. It starts with the goal of the session, so it still makes sense after hours in other projects. The preview shows the goal and where it stands, then up to three items. Actions come first, then running jobs, then results. For example:
 
 ```text
-Background sync passed all checks.
+Background sync for the mobile app: all checks passed and the release notes are drafted.
 
 - Needs you: Test uploads on your phone
 - Running: Code review
@@ -23,10 +23,18 @@ Use `/recap full` to read the saved details without another model call.
 | Writer | How | Cost |
 | --- | --- | --- |
 | The agent | The agent calls the `recap` tool as its last action. The call ends the run, so the agent writes no extra reply. | None |
-| A model | One `llm.complete` call over the recent session, with the model you pick or the session model. | One model call |
+| A model | One `llm.complete` call over the session, with the model you pick or the session model. | One model call |
 | Digest | Built from the session: the agent's last full report (its latest message of 400 characters or more), then one line for each message and notice that came after it. | None |
 
 The agent uses the tool on request. For automatic recaps and `/recap`, `writer` picks the model or the digest. A failed model call falls back to the digest.
+
+A model recap reads:
+
+- the project directory and the session name
+- the conversation before your last message: the latest compaction summary, your requests, the agent's answers and earlier recaps, in about 6,000 characters that always keep the first one
+- the work since your last message, in about 24,000 characters
+
+A long agent message keeps its start and its end, where a question to you usually sits. Like Claude Code's session recap, the prompt asks for the overall goal and current task first, then where things stand, in 1 or 2 sentences under 40 words. It rules out a bare "waiting for you": the recap names what is done or what you must decide.
 
 ## Triggers
 
@@ -43,7 +51,7 @@ Change the quiet period in `/recap settings` or set `idleMinutes` to `0` for imm
 
 | Mode | Recap |
 | --- | --- |
-| TUI | A card with up to two lines per headline or item. The expand key (`ctrl+o`) shows the full text, timing and writer. |
+| TUI | A card with up to three lines for the headline and two per item. The expand key (`ctrl+o`) shows the full text, timing and writer. |
 | TUI with `widget` on | The card, and the newest recap above the editor: the headline, then the items that need you, still run, or are done, in at most `widgetLines` lines. It stays while more runs follow and goes away when you send a message. |
 | `rpc` and ACP | One message (`ui.notify`) with a headline and a short list. When the preview omits details, it points to `/recap full`. The quiet period runs in the background while the session stays open. |
 
@@ -66,7 +74,7 @@ Paseo keeps the recap in its own timeline, so it stays after a daemon restart. `
 
 | Tool | Parameters | Result |
 | --- | --- | --- |
-| `recap` | `headline` (one sentence), `done?`, `needs_you?`, `running?` (lists of short items) | Shows the recap and ends the run (`terminate`). |
+| `recap` | `headline` (the goal and where it stands, 1 or 2 sentences), `done?`, `needs_you?`, `running?` (lists of short items) | Shows the recap and ends the run (`terminate`). |
 
 The guidelines reserve the tool for explicit recap requests. Background results, timers and subagent messages use the automatic triggers instead. Set `tool` to `false` to remove the tool.
 
@@ -114,4 +122,4 @@ Each recap is a `custom` entry with `customType` `recap` and data `{ source, hea
 
 ## Tests
 
-`cargo test -p pi-ext-recap` runs unit tests (episode boundaries, triggers, the transcript, reply parsing, the digest, card and widget lines, the message for RPC and ACP clients, config layering), protocol tests against an in-memory host (the trigger in TUI and `rpc` mode, the tool, the digest fallback, cancellation, the widget, settings through select dialogs in `rpc` mode), and one test under the real pi binary that checks the tool ends the run.
+`cargo test -p pi-ext-recap` runs unit tests (episode boundaries, the earlier conversation, the model prompt, triggers, the transcript, reply parsing, the digest, card and widget lines, the message for RPC and ACP clients, config layering), protocol tests against an in-memory host (the trigger in TUI and `rpc` mode, the tool, the digest fallback, cancellation, the widget, settings through select dialogs in `rpc` mode), and one test under the real pi binary that checks the tool ends the run.

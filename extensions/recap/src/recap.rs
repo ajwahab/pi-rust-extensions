@@ -1,6 +1,8 @@
 //! A recap and its three writers: the agent (`recap` tool), a model (`llm.complete`), and the
 //! digest, which needs no model call.
 
+use std::path::Path;
+
 use pi_ext_sdk::{Host, LlmRequest};
 use serde::{Deserialize, Serialize};
 
@@ -20,18 +22,27 @@ const REPORT_MIN_CHARS: usize = 400;
 const REPORT_MAX_LINES: usize = 40;
 const SINCE_LIMIT: usize = 160;
 const TRANSCRIPT_BUDGET: usize = 24_000;
+const EARLIER_BUDGET: usize = 6_000;
 
-pub const BRIEF: &str = "Lead the recap with the outcome or blocker in 12 words or fewer. \
-    Stop there unless the user needs more. Add at most 3 items total, up to 10 words each. \
-    Prioritize required actions, then running work. Skip repetition, process details and internal IDs.";
+pub const BRIEF: &str = "Lead with the overall goal and the current task, named so the user \
+    recognizes them after hours in other projects (the feature, bug, file, or PR), then where it \
+    stands. Write 1 or 2 plain sentences under 40 words. Never write a bare status such as \
+    \"waiting for you\" or \"all done\": say what is done or what the user must decide. Add at most \
+    3 items, up to 12 words each, actions only the user can take first, then running work. When a \
+    question to the user is open, its item states the question. Skip root-cause narrative, fix \
+    internals, process details and internal IDs.";
 
-const SYSTEM: &str = "Recap only what the transcript shows. Use plain language. \
-    Reply in this format, omitting empty sections:
+const SYSTEM: &str = "You write the recap a user reads when they return to a coding session, \
+    often after hours of work in other projects. It must tell them what the session is about and \
+    what happens next without scrolling. <earlier_conversation> holds the conversation before \
+    their last message and gives the goal. <transcript> holds everything since; recap that work. \
+    Use only what these show, in plain sentences without a title. Reply in this format, omitting \
+    empty sections:
 
-<outcome or blocker>
+<goal and current task, then where it stands>
 
 Needs you:
-- <action only the user can take>
+- <decision or action only the user can take>
 
 Still running:
 - <unfinished job>
@@ -234,7 +245,22 @@ pub fn parse_reply(text: &str) -> (String, Vec<Section>) {
         }
     }
     sections.retain(|s| !s.title.is_empty() && !s.items.is_empty());
-    (cut(&headline.join(" "), ITEM_LIMIT), sections)
+    (cut(&sentences(&headline), ITEM_LIMIT), sections)
+}
+
+/// Headline lines as one text. A line without end punctuation, such as a title, gets a period.
+fn sentences(lines: &[String]) -> String {
+    let mut text = String::new();
+    for line in lines {
+        if !text.is_empty() {
+            if !text.ends_with(['.', '!', '?', ':', ';']) {
+                text.push('.');
+            }
+            text.push(' ');
+        }
+        text.push_str(line);
+    }
+    text
 }
 
 /// `Done:`, `Needs you`, or `Still running: text` as the section title and the rest.
@@ -286,11 +312,29 @@ fn first_line(text: &str) -> Option<String> {
         .find(|line| !line.is_empty() && !(line.starts_with('<') && line.ends_with('>')))
 }
 
-pub fn build_prompt(episode: &Episode, config: &Config) -> String {
-    let mut parts = vec![format!(
+/// The prompt of a model recap: where the session runs, the conversation before the last user
+/// message, and the work since.
+pub fn build_prompt(
+    episode: &Episode,
+    config: &Config,
+    cwd: &Path,
+    session_name: Option<&str>,
+) -> String {
+    let mut session = vec![format!("Project directory: {}", cwd.display())];
+    if let Some(name) = session_name.map(str::trim).filter(|n| !n.is_empty()) {
+        session.push(format!("Session name: {name}"));
+    }
+    let mut parts = vec![format!("<session>\n{}\n</session>", session.join("\n"))];
+    let earlier = episode.earlier_transcript(EARLIER_BUDGET);
+    if !earlier.is_empty() {
+        parts.push(format!(
+            "<earlier_conversation>\n{earlier}\n</earlier_conversation>"
+        ));
+    }
+    parts.push(format!(
         "<transcript>\n{}\n</transcript>",
         episode.transcript(TRANSCRIPT_BUDGET)
-    )];
+    ));
     if let Some(instructions) = &config.instructions {
         parts.push(instructions.clone());
     }
@@ -300,7 +344,10 @@ pub fn build_prompt(episode: &Episode, config: &Config) -> String {
 
 /// One `llm.complete` call with the configured model, else the session model.
 pub async fn ask_model(host: &Host, episode: &Episode, config: &Config) -> Result<Recap, String> {
-    let mut request = LlmRequest::prompt(build_prompt(episode, config))
+    let snapshot = host.snapshot();
+    let session_name = snapshot.as_ref().and_then(|s| s.session_name.as_deref());
+    let prompt = build_prompt(episode, config, &host.cwd(), session_name);
+    let mut request = LlmRequest::prompt(prompt)
         .system(format!("{SYSTEM}\n\n{BRIEF}"))
         .max_tokens(4_000);
     if let Some(model) = &config.model {
@@ -316,7 +363,7 @@ pub async fn ask_model(host: &Host, episode: &Episode, config: &Config) -> Resul
     let model = config
         .model
         .clone()
-        .or_else(|| host.snapshot().and_then(|s| s.model_ref()));
+        .or_else(|| snapshot.and_then(|s| s.model_ref()));
     Recap::from_model_text(&response.text, model, episode)
         .ok_or_else(|| "the model returned no recap".to_owned())
 }

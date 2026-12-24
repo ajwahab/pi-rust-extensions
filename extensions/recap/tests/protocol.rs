@@ -47,11 +47,15 @@ async fn follow_up_run_gets_a_model_recap_in_the_tui() {
         prompt.contains("User: Fix the random logouts") && prompt.contains("CI passed on PR #42."),
         "{prompt}"
     );
+    let cwd = host._dirs.0.path().display().to_string();
     assert!(
-        request["systemPrompt"]
-            .as_str()
-            .unwrap()
-            .contains("Needs you:")
+        prompt.starts_with(&format!("<session>\nProject directory: {cwd}\n</session>")),
+        "{prompt}"
+    );
+    let system = request["systemPrompt"].as_str().unwrap();
+    assert!(
+        system.contains("Needs you:") && system.contains("overall goal"),
+        "{system}"
     );
     assert!(
         request.get("model").is_none(),
