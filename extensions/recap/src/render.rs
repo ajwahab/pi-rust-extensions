@@ -1,16 +1,18 @@
 //! A recap as a chat card, as the lines of the widget above the editor, and as Markdown for
 //! the clients of `rpc` and ACP mode.
 
+mod preview;
+
 use pi_ext_sdk::Theme;
 use pi_ext_sdk::style::{bold, char_width, truncate, visible_width};
+use preview::Preview;
 
 use crate::episode::clock;
 use crate::recap::{DONE, NEEDS_YOU, RUNNING, Recap, Section, Source, span};
 
 const MAX_CARD_WIDTH: usize = 100;
 const MIN_CARD_WIDTH: usize = 20;
-/// Wrapped lines of a section while the card is collapsed.
-const COLLAPSED_LINES: usize = 6;
+const PREVIEW_ITEMS: usize = 3;
 
 /// `14:32 · 2 runs · 14 min · by the agent`.
 pub fn meta(recap: &Recap) -> String {
@@ -34,8 +36,8 @@ pub fn meta(recap: &Recap) -> String {
 }
 
 /// The mark before each item of a section, and its color token.
-fn mark(section: &Section) -> (&'static str, &'static str) {
-    match section.title.as_str() {
+fn mark(title: &str) -> (&'static str, &'static str) {
+    match title {
         DONE => ("✓", "success"),
         NEEDS_YOU => ("!", "warning"),
         RUNNING => ("○", "muted"),
@@ -43,8 +45,14 @@ fn mark(section: &Section) -> (&'static str, &'static str) {
     }
 }
 
-/// The card in the chat: a rounded frame with the headline and the sections. Collapsed, each
-/// section shows at most [`COLLAPSED_LINES`] lines.
+fn label(title: &str) -> &str {
+    match title {
+        RUNNING => "Running",
+        _ => title,
+    }
+}
+
+/// The card shows the same preview as chat until the user expands it.
 pub fn card(
     recap: &Recap,
     width: usize,
@@ -54,47 +62,30 @@ pub fn card(
 ) -> Vec<String> {
     let width = width.min(MAX_CARD_WIDTH);
     if width < MIN_CARD_WIDTH {
-        return compact(recap, width, theme);
+        let preview = Preview::new(recap, 1);
+        let line = format!("{} {}", theme.fg("accent", "✻"), preview.headline);
+        return vec![truncate(&line, width)];
     }
     let inner = width - 4;
-    let mut body: Vec<String> = Vec::new();
-    for line in wrap(&recap.headline, inner) {
-        body.push(bold(&line));
-    }
-    for section in &recap.sections {
-        if !body.is_empty() {
-            body.push(String::new());
-        }
-        let title = match section.title.as_str() {
-            NEEDS_YOU => theme.fg("warning", &bold(&section.title)),
-            _ => bold(&section.title),
-        };
-        body.push(title);
-        let lines = section_lines(section, inner, theme);
-        let hidden = if expanded {
-            0
-        } else {
-            lines.len().saturating_sub(COLLAPSED_LINES)
-        };
-        let shown = lines.len() - hidden;
-        body.extend(lines.into_iter().take(shown));
-        if hidden > 0 {
-            let plural = if hidden == 1 { "" } else { "s" };
-            let note = format!("… {hidden} more line{plural} · {expand_key} to expand");
-            body.push(theme.fg("muted", &truncate(&note, inner)));
-        }
-    }
+    let (body, hint) = if expanded {
+        (full_card(recap, inner, theme), meta(recap))
+    } else {
+        preview_card(recap, inner, theme, expand_key)
+    };
     let border = |text: &str| theme.fg("borderMuted", text);
     let title = format!(" {} ", theme.fg("accent", &bold("Recap")));
-    let meta = format!(" {} ", meta(recap));
-    let meta = truncate(&meta, width.saturating_sub(12));
-    let fill = width.saturating_sub(4 + visible_width(&title) + visible_width(&meta));
+    let info = if hint.is_empty() {
+        String::new()
+    } else {
+        format!(" {} ", truncate(&hint, width - 13))
+    };
+    let fill = width - 4 - visible_width(&title) - visible_width(&info);
     let mut lines = vec![format!(
         "{}{title}{}{}{}",
         border("╭─"),
-        border("─"),
-        theme.fg("muted", &meta),
-        border(&format!("{}╮", "─".repeat(fill)))
+        border(&"─".repeat(fill)),
+        theme.fg("muted", &info),
+        border("─╮")
     )];
     for line in body {
         let pad = inner.saturating_sub(visible_width(&line));
@@ -109,6 +100,63 @@ pub fn card(
     lines
 }
 
+fn preview_card(
+    recap: &Recap,
+    width: usize,
+    theme: &Theme,
+    expand_key: &str,
+) -> (Vec<String>, String) {
+    let preview = Preview::new(recap, PREVIEW_ITEMS);
+    let mut more = preview.more;
+    let mut two_lines = |text: &str| {
+        let mut lines = wrap(text, width);
+        if lines.len() > 2 {
+            more = true;
+            lines.truncate(2);
+            lines[1] = truncate(&format!("{}…", lines[1]), width);
+        }
+        lines
+    };
+    let mut body: Vec<_> = two_lines(&preview.headline)
+        .iter()
+        .map(|line| bold(line))
+        .collect();
+    for (title, item) in preview.items {
+        let prefix = format!("{}:", label(title));
+        let styled = theme.fg(mark(title).1, &bold(&prefix));
+        let mut lines = two_lines(&format!("{prefix} {item}"));
+        lines[0] = lines[0].replacen(&prefix, &styled, 1);
+        body.extend(lines);
+    }
+    let hint = if !more {
+        String::new()
+    } else if visible_width(expand_key) + 20 > width {
+        expand_key.to_owned()
+    } else {
+        format!("{expand_key} to expand")
+    };
+    (body, hint)
+}
+
+fn full_card(recap: &Recap, width: usize, theme: &Theme) -> Vec<String> {
+    let mut body: Vec<_> = wrap(&recap.headline, width)
+        .iter()
+        .map(|line| bold(line))
+        .collect();
+    for section in &recap.sections {
+        if !body.is_empty() {
+            body.push(String::new());
+        }
+        let title = match section.title.as_str() {
+            NEEDS_YOU => theme.fg("warning", &bold(&section.title)),
+            _ => bold(&section.title),
+        };
+        body.push(title);
+        body.extend(section_lines(section, width, theme));
+    }
+    body
+}
+
 /// The wrapped lines of one section, with its mark before each item.
 fn section_lines(section: &Section, width: usize, theme: &Theme) -> Vec<String> {
     let mut lines = Vec::new();
@@ -118,7 +166,7 @@ fn section_lines(section: &Section, width: usize, theme: &Theme) -> Vec<String> 
         }
         return lines;
     }
-    let (glyph, color) = mark(section);
+    let (glyph, color) = mark(&section.title);
     for item in &section.items {
         for (index, line) in wrap(item, width.saturating_sub(2)).into_iter().enumerate() {
             let lead = if index == 0 {
@@ -132,39 +180,19 @@ fn section_lines(section: &Section, width: usize, theme: &Theme) -> Vec<String> 
     lines
 }
 
-/// One line for a terminal too narrow for the frame.
-fn compact(recap: &Recap, width: usize, theme: &Theme) -> Vec<String> {
-    let line = format!("{} {}", theme.fg("accent", "✻"), recap.headline);
-    vec![truncate(&line, width)]
-}
-
-/// The widget above the editor: the headline, then what needs the user, what still runs, and
-/// what is done, in at most `max_lines` lines.
+/// The widget above the editor, in at most `max_lines` lines.
 pub fn widget(recap: &Recap, width: Option<usize>, theme: &Theme, max_lines: usize) -> Vec<String> {
     let fit = |line: String| match width {
         Some(width) => truncate(&line, width),
         None => line,
     };
-    let head = format!(
-        "{} {} {}",
-        theme.fg("accent", "✻ Recap"),
-        theme.fg("muted", &format!("{} ·", clock(recap.created_at))),
-        recap.headline
-    );
+    let preview = Preview::new(recap, max_lines.saturating_sub(1));
+    let head = format!("{} {}", theme.fg("accent", "✻ Recap"), preview.headline);
     let mut lines = vec![fit(head)];
-    for title in [NEEDS_YOU, RUNNING, DONE] {
-        let Some(section) = recap.sections.iter().find(|s| s.title == title) else {
-            continue;
-        };
-        let (glyph, color) = mark(section);
-        for item in &section.items {
-            if lines.len() >= max_lines {
-                return lines;
-            }
-            lines.push(fit(format!("  {} {item}", theme.fg(color, glyph))));
-        }
+    for (title, item) in preview.items {
+        let (glyph, color) = mark(title);
+        lines.push(fit(format!("  {} {item}", theme.fg(color, glyph))));
     }
-    lines.truncate(max_lines.max(1));
     lines
 }
 
@@ -172,6 +200,25 @@ pub fn widget(recap: &Recap, width: Option<usize>, theme: &Theme, max_lines: usi
 /// text and ACP clients render it as Markdown, so it uses only what reads well in both: plain
 /// titles, `-` lists, and paragraphs between blank lines.
 pub fn message(recap: &Recap) -> String {
+    let preview = Preview::new(recap, PREVIEW_ITEMS);
+    let mut parts = Vec::new();
+    if !preview.headline.is_empty() {
+        parts.push(preview.headline);
+    }
+    if !preview.items.is_empty() {
+        let items = preview
+            .items
+            .iter()
+            .map(|(title, item)| format!("- {}: {item}", label(title)));
+        parts.push(items.collect::<Vec<_>>().join("\n"));
+    }
+    if preview.more {
+        parts.push("More: /recap full".into());
+    }
+    parts.join("\n\n")
+}
+
+pub fn full_message(recap: &Recap) -> String {
     let mut parts = vec![format!("Recap · {}", meta(recap))];
     if !recap.headline.is_empty() {
         parts.push(recap.headline.clone());

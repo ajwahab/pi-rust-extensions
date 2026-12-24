@@ -8,7 +8,7 @@ use crate::config::{self, Config, Writer};
 
 const DIGEST: &str = "Digest: built from the session, no model call";
 const SESSION_MODEL: &str = "Session model";
-const MINUTES: [u64; 6] = [0, 5, 10, 15, 30, 60];
+const MINUTES: [u64; 7] = [0, 1, 5, 10, 15, 30, 60];
 
 #[derive(Clone, Copy)]
 enum Choice {
@@ -16,6 +16,7 @@ enum Choice {
     Writer,
     FollowUps,
     Minutes,
+    Idle,
     Widget,
     Tool,
 }
@@ -36,6 +37,13 @@ fn minutes_label(minutes: u64) -> String {
     match minutes {
         0 => "off".into(),
         m => format!("{m} min or more"),
+    }
+}
+
+fn idle_label(minutes: u64) -> String {
+    match minutes {
+        0 => "Immediately".into(),
+        m => format!("{m} min"),
     }
 }
 
@@ -69,6 +77,10 @@ pub async fn run(app: &App, host: &Host) -> Result<()> {
                 format!("After long work: {}", minutes_label(config.after_minutes)),
                 Choice::Minutes,
             ),
+            (
+                format!("Quiet period: {}", idle_label(config.idle_minutes)),
+                Choice::Idle,
+            ),
         ];
         if tui {
             let label = format!("Recap above the editor: {}", on_off(config.widget));
@@ -94,7 +106,24 @@ pub async fn run(app: &App, host: &Host) -> Result<()> {
             Choice::Auto => save(host, "auto", json!(!config.auto)),
             Choice::Writer => pick_writer(host, &config, tui).await?,
             Choice::FollowUps => save(host, "afterFollowUps", json!(!config.after_follow_ups)),
-            Choice::Minutes => pick_minutes(host).await?,
+            Choice::Minutes => {
+                pick_minutes(
+                    host,
+                    "afterMinutes",
+                    "Write a recap after work of how long?",
+                    minutes_label,
+                )
+                .await?
+            }
+            Choice::Idle => {
+                pick_minutes(
+                    host,
+                    "idleMinutes",
+                    "How long to wait after work stops?",
+                    idle_label,
+                )
+                .await?
+            }
             Choice::Widget => {
                 let saved = save(host, "widget", json!(!config.widget));
                 if saved.is_ok() {
@@ -162,16 +191,16 @@ async fn pick_writer(
     Ok(save(host, "writer", json!(writer)).and_then(|()| save(host, "model", model)))
 }
 
-async fn pick_minutes(host: &Host) -> Result<std::result::Result<(), String>> {
-    let label = |minutes: u64| match minutes {
-        0 => "Off".to_owned(),
-        m => minutes_label(m),
-    };
+async fn pick_minutes(
+    host: &Host,
+    key: &str,
+    title: &str,
+    label: fn(u64) -> String,
+) -> Result<std::result::Result<(), String>> {
     let options: Vec<String> = MINUTES.iter().map(|m| label(*m)).collect();
-    let title = "Write a recap after work of how long?";
     let Some(choice) = host.select(title, &options).await? else {
         return Ok(Ok(()));
     };
     let minutes = MINUTES.iter().find(|m| label(**m) == choice);
-    Ok(minutes.map_or(Ok(()), |m| save(host, "afterMinutes", json!(m))))
+    Ok(minutes.map_or(Ok(()), |m| save(host, key, json!(m))))
 }

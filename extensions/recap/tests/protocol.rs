@@ -2,6 +2,8 @@ mod common;
 
 use common::{Host, TestDir, answer, follow_up_branch, user};
 use serde_json::json;
+use std::time::Duration;
+use tokio::time::advance;
 
 #[tokio::test]
 async fn registers_the_tool_command_renderers_and_events() {
@@ -34,10 +36,11 @@ async fn registers_the_tool_command_renderers_and_events() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn follow_up_run_gets_a_model_recap_in_the_tui() {
     let mut host = Host::start("tui", "tui", follow_up_branch()).await;
     host.settle().await;
+    advance(Duration::from_secs(300)).await;
     let request = host.wait_for("llm.complete").await;
     let prompt = request["prompt"].as_str().unwrap();
     assert!(
@@ -91,6 +94,9 @@ async fn follow_up_run_gets_a_model_recap_in_the_tui() {
     );
 
     host.settle().await;
+    advance(Duration::from_secs(300)).await;
+    host.wait_for("session.getBranch").await;
+    host.expect_quiet(Duration::from_secs(1)).await;
     assert_eq!(
         host.called("llm.complete").len(),
         1,
@@ -99,23 +105,29 @@ async fn follow_up_run_gets_a_model_recap_in_the_tui() {
 }
 
 #[tokio::test]
-async fn rpc_mode_sends_the_recap_as_a_message_before_the_turn_ends() {
+async fn immediate_rpc_mode_sends_the_recap_before_the_turn_ends() {
     let mut host = Host::start("rpc", "rpc", follow_up_branch()).await;
+    host._dirs
+        .1
+        .write("ext/recap.json", json!({ "idleMinutes": 0 }));
     host.settle().await;
     // The handler waited, so the recap went out before pi got the `agent_settled` answer.
     assert_eq!(host.recaps().len(), 1);
     let notice = host.called("ui.notify")[0];
     let message = notice["message"].as_str().unwrap();
-    assert!(
-        message.starts_with("Recap · ") && message.contains("Needs you\n- Approve the migration"),
-        "{message}"
+    assert_eq!(
+        message,
+        "The login fix is merged and CI passed.\n\n- Needs you: Approve the migration\n- Done: Fixed the token refresh race"
     );
 }
 
 #[tokio::test]
 async fn short_single_run_gets_no_recap() {
     let branch = vec![user(0, "What is 2 + 2?"), answer(1, "4")];
-    let mut host = Host::start("none", "tui", branch).await;
+    let mut host = Host::start("none", "rpc", branch).await;
+    host._dirs
+        .1
+        .write("ext/recap.json", json!({ "idleMinutes": 0 }));
     host.settle().await;
     host.command("recap", "digest").await;
     assert!(host.called("llm.complete").is_empty());
@@ -147,11 +159,9 @@ async fn agent_tool_shows_the_recap_and_ends_the_run() {
         (recaps[0]["source"].clone(), recaps[0]["runs"].clone()),
         (json!("agent"), json!(3))
     );
-    assert!(
-        host.called("ui.notify")[0]["message"]
-            .as_str()
-            .unwrap()
-            .contains("by the agent")
+    assert_eq!(
+        host.called("ui.notify")[0]["message"],
+        "CI passed; one thing needs you.\n\n- Needs you: Approve the migration"
     );
 
     let empty = host.tool("recap", json!({ "headline": " " })).await;
@@ -159,10 +169,37 @@ async fn agent_tool_shows_the_recap_and_ends_the_run() {
 }
 
 #[tokio::test]
+async fn preview_prioritizes_actions_and_full_reads_the_saved_recap() {
+    let mut host = Host::start("full", "rpc", follow_up_branch()).await;
+    let args = json!({
+        "headline": "Login fixed.",
+        "done": ["Login fixed.", "Tests passed", "Tests passed", "Updated docs"],
+        "needs_you": ["Approve\nthe migration"],
+        "running": ["Staging deploy"]
+    });
+    host.tool("recap", args).await;
+    assert_eq!(
+        host.called("ui.notify")[0]["message"],
+        "Login fixed.\n\n- Needs you: Approve the migration\n- Running: Staging deploy\n- Done: Tests passed\n\nMore: /recap full"
+    );
+
+    host.command("recap", "full").await;
+    let full = host.called("ui.notify")[1]["message"].as_str().unwrap();
+    assert!(full.contains("Updated docs") && full.contains("by the agent"));
+    assert_eq!(host.recaps().len(), 1);
+    assert!(host.called("llm.complete").is_empty());
+
+    host.branch.push(user(17, "Another request"));
+    host.command("recap", "full").await;
+    assert_eq!(host.called("ui.notify")[2]["message"], "No recap yet.");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_new_run_cancels_the_recap_being_written() {
     let mut host = Host::start("cancel", "tui", follow_up_branch()).await;
     host.hold_llm = true;
     host.settle().await;
+    advance(Duration::from_secs(300)).await;
     host.wait_for("llm.complete").await;
     let held = host.held[0].clone();
     host.event("agent_start", json!({ "type": "agent_start" }))
@@ -175,7 +212,7 @@ async fn a_new_run_cancels_the_recap_being_written() {
     assert!(host.recaps().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn widget_shows_the_recap_and_a_prompt_removes_it() {
     let (work, agent) = (TestDir::new("widget-work"), TestDir::new("widget-agent"));
     agent.write(
@@ -184,6 +221,7 @@ async fn widget_shows_the_recap_and_a_prompt_removes_it() {
     );
     let mut host = Host::start_in("tui", follow_up_branch(), work, agent).await;
     host.settle().await;
+    advance(Duration::from_secs(300)).await;
     let widget = host.wait_for("ui.setWidget").await;
     assert_eq!(
         (widget["key"].clone(), widget["placement"].clone()),
@@ -220,6 +258,8 @@ async fn settings_work_through_select_dialogs_outside_the_tui() {
     host.selections = vec![
         "After long work: 10 min or more".into(),
         "30 min or more".into(),
+        "Quiet period: 5 min".into(),
+        "15 min".into(),
         "Automatic recaps: on".into(),
         "Done".into(),
     ];
@@ -240,5 +280,8 @@ async fn settings_work_through_select_dialogs_outside_the_tui() {
     assert!(host.called("ui.input").is_empty());
     let saved = std::fs::read_to_string(host._dirs.1.path().join("ext/recap.json")).unwrap();
     let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
-    assert_eq!(saved, json!({ "afterMinutes": 30, "auto": false }));
+    assert_eq!(
+        saved,
+        json!({ "afterMinutes": 30, "idleMinutes": 15, "auto": false })
+    );
 }

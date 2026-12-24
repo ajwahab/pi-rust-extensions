@@ -1,9 +1,10 @@
 //! Shared state and the flows: the automatic recap after a run, the `recap` tool, `/recap`, and
 //! the widget above the editor.
 
+mod automatic;
+
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
-use std::time::Duration;
+use std::sync::{Mutex, PoisonError, RwLock};
 
 use pi_ext_sdk::prelude::*;
 use pi_ext_sdk::{CancellationToken, CompletionItem};
@@ -15,14 +16,11 @@ use crate::render;
 
 const WIDGET: &str = "recap";
 const STATUS: &str = "recap";
-/// How long `agent_settled` waits for a model recap outside the TUI, so it reaches the client
-/// before the turn ends.
-const INLINE_LIMIT: Duration = Duration::from_secs(90);
 
 pub const COMMAND: &str = "recap";
-pub const COMMAND_HELP: &str =
-    "Recap the work since your last message (digest: no model call, clear, settings)";
-const SUBCOMMANDS: [(&str, &str); 3] = [
+pub const COMMAND_HELP: &str = "Recap work since your last message (full, digest, clear, settings)";
+const SUBCOMMANDS: [(&str, &str); 4] = [
+    ("full", "Show the latest recap in full"),
     ("digest", "Recap from the session without a model call"),
     ("clear", "Remove the recap above the editor"),
     ("settings", "Change when and how recaps are written"),
@@ -31,7 +29,7 @@ const SUBCOMMANDS: [(&str, &str); 3] = [
 pub struct App {
     theme: RwLock<Theme>,
     expand_key: RwLock<String>,
-    /// Cancels the automatic recap being written when the user or the agent moves on.
+    /// Cancels both the quiet period and an in-flight automatic recap.
     pending: Mutex<Option<CancellationToken>>,
     warned_untrusted: AtomicBool,
 }
@@ -165,58 +163,6 @@ impl App {
         self.cancel_pending();
     }
 
-    /// `agent_settled`: writes a recap when a trigger matches. In the TUI it is written in the
-    /// background; in `rpc` mode (also ACP) the handler waits, so the recap is part of the turn.
-    pub async fn on_settled(self: &Arc<Self>, host: &Host, aborted: bool) -> Result<()> {
-        let mode = mode(host);
-        if aborted || !matches!(mode.as_str(), "tui" | "rpc") {
-            return Ok(());
-        }
-        let config = self.config(host);
-        if !config.auto {
-            return Ok(());
-        }
-        let branch = host.branch(None).await?;
-        let Some(episode) = Episode::from_branch(&branch) else {
-            return Ok(());
-        };
-        let Some(trigger) = episode.trigger(&config) else {
-            return Ok(());
-        };
-        pi_ext_sdk::debug!("recap: writing a recap ({trigger:?})");
-        let writer = config.writer;
-        if mode != "tui" {
-            let write = self.write_and_show(host, episode, &config, writer);
-            if tokio::time::timeout(INLINE_LIMIT, write).await.is_err() {
-                pi_ext_sdk::warn!("recap: no recap after {}s", INLINE_LIMIT.as_secs());
-            }
-            return Ok(());
-        }
-        let token = CancellationToken::new();
-        let previous = self
-            .pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .replace(token.clone());
-        if let Some(previous) = previous {
-            previous.cancel();
-        }
-        let (app, host) = (self.clone(), host.clone());
-        tokio::spawn(async move {
-            tokio::select! {
-                () = token.cancelled() => {
-                    let _ = host.set_status(STATUS, None).await;
-                }
-                result = app.write_and_show(&host, episode, &config, writer) => {
-                    if let Err(err) = result {
-                        pi_ext_sdk::warn!("recap: {}", err.message());
-                    }
-                }
-            }
-        });
-        Ok(())
-    }
-
     /// Writes a recap with `writer`; a failed model recap falls back to the digest.
     async fn write(
         &self,
@@ -282,6 +228,7 @@ impl App {
         if args.headline.trim().is_empty() {
             return Ok(ToolResult::error("`headline` must not be empty."));
         }
+        self.cancel_pending();
         let branch = host.branch(None).await.unwrap_or_default();
         let episode = Episode::from_branch(&branch).unwrap_or_default();
         let recap = Recap::from_tool(args, &episode);
@@ -295,12 +242,19 @@ impl App {
     pub async fn run_command(&self, args: &str, host: &Host) -> Result<()> {
         match args.trim() {
             "" => self.recap_now(host, None).await,
+            "full" => {
+                let branch = host.branch(None).await?;
+                match current_recap(&branch) {
+                    Some(recap) => host.notify_info(render::full_message(&recap)).await,
+                    None => host.notify_info("No recap yet.").await,
+                }
+            }
             "digest" => self.recap_now(host, Some(Writer::Digest)).await,
             "clear" => host.clear_widget(WIDGET).await,
             "settings" => crate::settings::run(self, host).await,
             other => {
                 let text = format!(
-                    "Unknown /recap argument `{other}`. Use /recap, /recap digest, /recap clear, or /recap settings."
+                    "Unknown /recap argument `{other}`. Use /recap, /recap full, /recap digest, /recap clear, or /recap settings."
                 );
                 host.notify_warning(text).await
             }
@@ -362,9 +316,7 @@ pub async fn set_tool_active(host: &Host, active: bool) -> Result<()> {
 pub fn tool_spec() -> ToolSpec {
     ToolSpec::new(
         TOOL,
-        "Leave a short recap for the user: where things stand, what got done, what needs them, \
-         and what still runs. The user sees it as a card that stays easy to find. Calling it \
-         ends your turn.",
+        "Show a recap when the user asks for one. Ends the turn.",
     )
     .label("Recap")
     .parameters(json!({
@@ -372,32 +324,27 @@ pub fn tool_spec() -> ToolSpec {
         "properties": {
             "headline": {
                 "type": "string",
-                "description": "One plain sentence on where things stand."
+                "description": "Outcome or blocker in 12 words or fewer."
             },
             "done": {
                 "type": "array", "items": { "type": "string" },
-                "description": "Results and changes that are finished, one short item each."
+                "description": "Only important results not in the headline."
             },
             "needs_you": {
                 "type": "array", "items": { "type": "string" },
-                "description": "Decisions, approvals, or answers only the user can give."
+                "description": "Actions only the user can take."
             },
             "running": {
                 "type": "array", "items": { "type": "string" },
-                "description": "Work that has not finished, such as background jobs."
+                "description": "Jobs still in progress."
             }
         },
         "required": ["headline"]
     }))
-    .prompt_snippet("Leave a short recap for the user at the end of your work")
+    .prompt_snippet("Show a short recap on request")
     .guideline(
-        "Call `recap` as your last action when you finish work that took several steps, and \
-         after you handle a background result, timer, or subagent message. Put your final \
-         summary there instead of repeating it as text.",
+        "Call `recap` only when the user explicitly asks for a recap. Otherwise answer normally. \
+         Do not recap progress, background results, timers or subagent messages on your own.",
     )
-    .guideline(
-        "Write the recap for someone who comes back after a break: plain words, short items, no \
-         internal IDs or process details unless the user needs them. `needs_you` lists only \
-         what the user must decide or do.",
-    )
+    .guideline(recap::BRIEF)
 }
