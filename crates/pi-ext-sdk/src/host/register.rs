@@ -97,7 +97,8 @@ impl Host {
     {
         let (is_new, context_events) = {
             let mut registry = self.registry();
-            let is_new = registry.event_handlers(event).is_empty();
+            let is_new = !registry.event_names().iter().any(|name| name == event);
+            registry.later.retain(|name| name != event);
             registry
                 .events
                 .push((event.to_owned(), handler::event(run)));
@@ -106,8 +107,37 @@ impl Host {
         if !is_new {
             return Ok(());
         }
-        let mut params = json!({ "events": [event] });
-        if let Some(listed) = context_events {
+        self.register_events(vec![event.to_owned()], context_events)
+            .await
+    }
+
+    /// Asks pi to send the events of [`crate::Extension::on_later`] handlers among `events`, in
+    /// one request. Events already sent are skipped.
+    pub async fn subscribe_events(&self, events: &[&str]) -> Result<()> {
+        let (names, context_events) = {
+            let mut registry = self.registry();
+            let names: Vec<String> = registry
+                .later
+                .iter()
+                .filter(|name| events.contains(&name.as_str()))
+                .cloned()
+                .collect();
+            registry.later.retain(|name| !names.contains(name));
+            (names, registry.context_events_field())
+        };
+        if names.is_empty() {
+            return Ok(());
+        }
+        let result = self.register_events(names.clone(), context_events).await;
+        if result.is_err() {
+            self.registry().later.extend(names);
+        }
+        result
+    }
+
+    async fn register_events(&self, names: Vec<String>, context: Option<Value>) -> Result<()> {
+        let mut params = json!({ "events": names });
+        if let Some(listed) = context {
             params["contextEvents"] = listed;
         }
         self.call("register.events", params).await.map(drop)

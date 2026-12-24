@@ -218,7 +218,28 @@ impl Extension {
         Fut: Future<Output = Result<R>> + Send + 'static,
     {
         let run = handler::event(run);
+        self.registry.later.retain(|name| name != event);
         self.registry.events.push((event.to_owned(), run));
+        self
+    }
+
+    /// Like [`Extension::on`], but pi sends `event` only after [`Host::subscribe_events`] names it.
+    /// pi sends each subscribed event with its payload and a snapshot, so an extension that only
+    /// sometimes needs an event can wait until it does.
+    pub fn on_later<R, F, Fut>(mut self, event: &str, run: F) -> Self
+    where
+        R: Into<EventReply>,
+        F: Fn(EventCtx) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<R>> + Send + 'static,
+    {
+        if self.registry.event_handlers(event).is_empty()
+            && !self.registry.later.iter().any(|n| n == event)
+        {
+            self.registry.later.push(event.to_owned());
+        }
+        self.registry
+            .events
+            .push((event.to_owned(), handler::event(run)));
         self
     }
 
@@ -327,7 +348,15 @@ impl Extension {
                 return ExitCode::FAILURE;
             }
         };
-        let result = runtime.block_on(self.serve(tokio::io::stdin(), tokio::io::stdout()));
+        let stdin = match crate::stdio::spawn_reader(std::io::stdin()) {
+            Ok(stdin) => stdin,
+            Err(err) => {
+                crate::error!("cannot start the stdin reader: {err}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let stdout = crate::stdio::DirectWriter(std::io::stdout());
+        let result = runtime.block_on(self.serve(stdin, stdout));
         runtime.shutdown_background();
         match result {
             Ok(()) => ExitCode::SUCCESS,

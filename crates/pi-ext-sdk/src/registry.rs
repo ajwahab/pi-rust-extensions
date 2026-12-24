@@ -38,6 +38,8 @@ pub(crate) struct Registry {
     pub(crate) shortcuts: Vec<(ShortcutSpec, ShortcutFn)>,
     pub(crate) flags: Vec<FlagSpec>,
     pub(crate) events: Vec<(String, EventFn)>,
+    /// Events with handlers that pi does not send until [`crate::Host::subscribe_events`] asks.
+    pub(crate) later: Vec<String>,
     pub(crate) providers: Vec<(String, Value)>,
     /// Builds more providers from the `initialize` params, when a config depends on the host.
     pub(crate) provider_factory: Option<ProviderFactory>,
@@ -158,7 +160,7 @@ impl Registry {
     pub(crate) fn event_names(&self) -> Vec<String> {
         let mut names: Vec<String> = Vec::new();
         for (name, _) in &self.events {
-            if !names.contains(name) {
+            if !names.contains(name) && !self.later.contains(name) {
                 names.push(name.clone());
             }
         }
