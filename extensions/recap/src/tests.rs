@@ -317,6 +317,43 @@ fn widget_puts_what_needs_the_user_first() {
 }
 
 #[test]
+fn widget_wraps_a_goal_first_headline_before_the_items() {
+    let headline = "Adding CSV export to the reports page, including archived reports as you confirmed. The export streams rows from the reports query and its tests pass.";
+    let args = ToolArgs {
+        headline: headline.into(),
+        done: vec!["Added the archived reports filter".into()],
+        needs_you: vec!["Review the export columns".into()],
+        running: Vec::new(),
+    };
+    let recap = Recap::from_tool(args, &Episode::default());
+    let widget = |width, lines| -> Vec<String> {
+        let rows = render::widget(&recap, Some(width), &Theme::default(), lines);
+        assert!(
+            rows.iter().all(|row| visible_width(row) <= width),
+            "{rows:#?}"
+        );
+        rows.iter().map(|row| strip(row)).collect()
+    };
+
+    let rows = widget(100, 3);
+    assert_eq!(rows.len(), 3, "{rows:#?}");
+    assert!(
+        rows[0].starts_with("✻ Recap Adding CSV export"),
+        "{rows:#?}"
+    );
+    assert!(rows[1].starts_with("        ") && rows[1].ends_with("its tests pass."));
+    assert_eq!(rows[2], "  ! Review the export columns");
+
+    let rows = widget(60, 3);
+    assert!(rows[1].ends_with('…') && rows[2].contains("Review the export"));
+    let rows = widget(100, 5);
+    assert_eq!(rows.len(), 4, "both items fit: {rows:#?}");
+    let rows = widget(100, 1);
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].ends_with('…'), "{rows:#?}");
+}
+
+#[test]
 fn message_reads_as_plain_text_and_as_markdown() {
     let text = render::message(&sample());
     assert_eq!(

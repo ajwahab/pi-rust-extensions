@@ -52,7 +52,7 @@ Change the quiet period in `/recap settings` or set `idleMinutes` to `0` for imm
 | Mode | Recap |
 | --- | --- |
 | TUI | A card with up to three lines for the headline and two per item. The expand key (`ctrl+o`) shows the full text, timing and writer. |
-| TUI with `widget` on | The card, and the newest recap above the editor: the headline, then the items that need you, still run, or are done, in at most `widgetLines` lines. It stays while more runs follow and goes away when you send a message. |
+| TUI with `widget` on | The card, and the newest recap above the editor in at most `widgetLines` lines: the headline in up to 2 lines, then the items that need you, still run, or are done. The headline leaves a line for the first item. It stays while more runs follow and goes away when you send a message. |
 | `rpc` and ACP | One message (`ui.notify`) with a headline and a short list. When the preview omits details, it points to `/recap full`. The quiet period runs in the background while the session stays open. |
 
 Digest previews show the latest update and a line from the last report. The full digest includes earlier updates.

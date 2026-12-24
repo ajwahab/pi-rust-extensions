@@ -15,6 +15,8 @@ const MIN_CARD_WIDTH: usize = 20;
 const PREVIEW_ITEMS: usize = 3;
 const HEADLINE_LINES: usize = 3;
 const ITEM_LINES: usize = 2;
+const WIDGET_HEADLINE_LINES: usize = 2;
+const WIDGET_LEAD: &str = "✻ Recap";
 
 /// `14:32 · 2 runs · 14 min · by the agent`.
 pub fn meta(recap: &Recap) -> String {
@@ -111,12 +113,8 @@ fn preview_card(
     let preview = Preview::new(recap, PREVIEW_ITEMS);
     let mut more = preview.more;
     let mut up_to = |text: &str, max: usize| {
-        let mut lines = wrap(text, width);
-        if lines.len() > max {
-            more = true;
-            lines.truncate(max);
-            lines[max - 1] = truncate(&format!("{}…", lines[max - 1]), width);
-        }
+        let (lines, cut) = wrap_at_most(text, width, max);
+        more |= cut;
         lines
     };
     let mut body: Vec<_> = up_to(&preview.headline, HEADLINE_LINES)
@@ -189,13 +187,47 @@ pub fn widget(recap: &Recap, width: Option<usize>, theme: &Theme, max_lines: usi
         None => line,
     };
     let preview = Preview::new(recap, max_lines.saturating_sub(1));
-    let head = format!("{} {}", theme.fg("accent", "✻ Recap"), preview.headline);
-    let mut lines = vec![fit(head)];
-    for (title, item) in preview.items {
+    // The headline ends with where the work stands, so it gets a second line before the items
+    // that would share it. One line stays for the first item, which is the most urgent.
+    let reserved = usize::from(!preview.items.is_empty() && max_lines > 1);
+    let budget = max_lines
+        .saturating_sub(reserved)
+        .clamp(1, WIDGET_HEADLINE_LINES);
+    let lead_width = visible_width(WIDGET_LEAD) + 1;
+    let mut head = match width {
+        Some(width) => wrap_at_most(&preview.headline, width.saturating_sub(lead_width), budget).0,
+        None => vec![preview.headline.clone()],
+    };
+    if head.is_empty() {
+        head.push(String::new());
+    }
+    let mut lines = Vec::new();
+    for (index, text) in head.iter().enumerate() {
+        let lead = match index {
+            0 => theme.fg("accent", WIDGET_LEAD),
+            _ => " ".repeat(lead_width - 1),
+        };
+        lines.push(fit(format!("{lead} {text}")));
+    }
+    let room = max_lines.saturating_sub(lines.len());
+    for (title, item) in preview.items.into_iter().take(room) {
         let (glyph, color) = mark(title);
         lines.push(fit(format!("  {} {item}", theme.fg(color, glyph))));
     }
     lines
+}
+
+/// `text` wrapped to `width` in at most `max` lines; the last line ends with `…` when the text
+/// did not fit. Also returns whether it was cut.
+fn wrap_at_most(text: &str, width: usize, max: usize) -> (Vec<String>, bool) {
+    let mut lines = wrap(text, width);
+    let max = max.max(1);
+    if lines.len() <= max {
+        return (lines, false);
+    }
+    lines.truncate(max);
+    lines[max - 1] = truncate(&format!("{}…", lines[max - 1]), width);
+    (lines, true)
 }
 
 /// The recap as one message for `rpc` and ACP clients. Paseo's pi provider shows it as plain
