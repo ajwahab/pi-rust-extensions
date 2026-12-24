@@ -8,6 +8,7 @@ pub(super) enum Setting {
     Notifications,
     Warn,
     Stale,
+    Guide,
     Override,
 }
 
@@ -20,6 +21,7 @@ pub(super) const ITEMS: &[Setting] = &[
     Notifications,
     Warn,
     Stale,
+    Guide,
     Override,
 ];
 
@@ -41,6 +43,7 @@ impl Setting {
             ),
             Warn => ("Stale task warning", toggle(config.warn)),
             Stale => ("Stale threshold", format!("{}%", config.stale_percent)),
+            Guide => ("Agent guide", toggle(config.guide)),
             Override => ("Override todo", toggle(config.override_todo)),
         }
     }
@@ -65,6 +68,7 @@ impl Setting {
                     .saturating_add_signed(step as i8)
                     .clamp(1, 100)
             }
+            Guide => config.guide = !config.guide,
             Override => config.override_todo = !config.override_todo,
         }
         config

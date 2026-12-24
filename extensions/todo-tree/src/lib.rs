@@ -5,6 +5,7 @@ mod config;
 mod delegate;
 pub use delegate::{Assignment, delegate};
 mod disk;
+mod guide;
 mod notices;
 mod store;
 mod tree;
@@ -21,6 +22,10 @@ use pi_ext_todo::params;
 use board::Scope;
 use config::{Config, Notify};
 use store::Store;
+
+fn tool_name(replace: bool) -> &'static str {
+    if replace { "todo" } else { "todo_tree" }
+}
 
 fn tool(name: &str) -> ToolSpec {
     let mut schema = params::schema();
@@ -41,7 +46,7 @@ fn tool(name: &str) -> ToolSpec {
 
 fn extension(config: Config, scope: Scope) -> Extension {
     let replace = config.override_todo;
-    let name = if replace { "todo" } else { "todo_tree" };
+    let name = tool_name(replace);
     let store = Store::new(config, scope);
     let worker = store.clone();
     let mut ext = Extension::new("todo-tree")

@@ -1,6 +1,6 @@
 # Todo Tree
 
-Created 2026-12-23. Last updated 2026-12-23.
+Created 2026-12-23. Last updated 2026-12-24.
 
 One task board per pi session. Agents can work on different branches, leave notes for one another and delegate smaller branches. Parents see the whole assignment. Only tasks without children count toward completion.
 
@@ -71,7 +71,10 @@ Open `/todo-tree settings`. Settings save to `<agentDir>/ext/todo-tree.json` (no
 | `notify` | `"nextTurn"` | Deliver new notes at the next prompt or after a tool batch. `"nextItem"` waits for `next`, `get` or starting a task. `"off"` keeps notes in the thread. |
 | `warn` | `false` | Ask the agent once to check stale work before its final answer settles |
 | `stalePercent` | `60` | Percentage of visible leaves that must be both open and unchanged, from 1 to 100 |
+| `guide` | `false` | Add planning rules for the tool to the system prompt |
 | `overrideTodo` | `false` | Use `todo` and `/todos` instead of the stock extension. Run `/reload` after changing this. |
+
+The guide asks the agent to plan work of 3 or more steps as a tree in one batch, split steps that grow, set status only on leaves and keep findings in notes. It mentions `todoId` only while `subagent` is active. The text stays the same between prompts, so it does not break prompt caching. Scoped children get it too.
 
 Notes show the user, main agent or subagent run ID. The agent sees up to four short previews per delivery, only within its scope. Notes can contain up to 2,000 characters.
 

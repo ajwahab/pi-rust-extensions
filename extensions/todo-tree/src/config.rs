@@ -22,6 +22,7 @@ pub struct Config {
     pub warn: bool,
     pub stale_percent: u8,
     pub override_todo: bool,
+    pub guide: bool,
 }
 
 impl Default for Config {
@@ -34,6 +35,7 @@ impl Default for Config {
             warn: false,
             stale_percent: 60,
             override_todo: false,
+            guide: false,
         }
     }
 }

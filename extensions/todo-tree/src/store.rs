@@ -8,7 +8,7 @@ use pi_ext_todo::{format, params, replay};
 
 use crate::board::{Board, Change, Scope};
 use crate::notices::{Progress, take_notes};
-use crate::{Config, Notify, disk, tree, ui};
+use crate::{Config, Notify, disk, guide, tool_name, tree, ui};
 
 const ENTRY: &str = "todo-tree-state";
 const WIDGET: &str = "todo-tree";
@@ -393,11 +393,25 @@ impl Store {
                     );
                 }
             }
-            if !notes.is_empty() {
-                return Ok(EventReply::result(
+            let reply = if notes.is_empty() {
+                none
+            } else {
+                EventReply::result(
                     json!({"message":{"customType":"todo-tree-notes","content":notes.trim(),"display":false}}),
-                ));
-            }
+                )
+            };
+            let selected = event
+                .pointer("/systemPromptOptions/selectedTools")
+                .and_then(Value::as_array);
+            let section = if config.guide {
+                guide::section(tool_name(self.replace), selected)
+            } else {
+                None
+            };
+            return Ok(match section {
+                Some(text) => reply.with_section(guide::SECTION, Some(text)),
+                None => reply,
+            });
         }
         let mut entries = event["entries"].as_array().cloned().unwrap_or_default();
         if turn && !notes.is_empty() {
