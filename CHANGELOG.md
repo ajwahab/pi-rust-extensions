@@ -2,6 +2,18 @@
 
 All notable changes to pi-rust-extensions are documented here. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, breaking changes bump the minor version.
 
+## [0.5.34] - 2026-12-24
+
+### Added
+
+- **release:** version changed extensions ([cd3a782](https://github.com/yannelli/pi-rust-extensions/commit/cd3a782c335cb636e1a482ddb4d6825c077547f1))
+- **marketplace:** split extension binaries ([22e026f](https://github.com/yannelli/pi-rust-extensions/commit/22e026f3d73a02d902f60c6708159933ef47baa3))
+- **statusline:** show live model settings ([3ddf692](https://github.com/yannelli/pi-rust-extensions/commit/3ddf692f4393d1074043d6a2a38d3ce05e9923bc))
+
+### Changed
+
+- **extensions:** trim release dependencies ([de19485](https://github.com/yannelli/pi-rust-extensions/commit/de19485647f8b2da8f173cf5ba972d05947a1f16))
+
 ## [0.5.33] - 2026-12-23
 
 ### Fixed
