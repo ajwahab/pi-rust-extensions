@@ -86,7 +86,7 @@ impl FileLock {
                 return Err(std::io::Error::new(ErrorKind::WouldBlock, message));
             }
             let base = (10u64 << retry.min(16)).min(1000);
-            let jitter = u64::from(rand::random::<u32>()) % base;
+            let jitter = rand::random_range(0..base);
             retry += 1;
             tokio::time::sleep(Duration::from_millis(base + jitter).min(remaining)).await;
         }

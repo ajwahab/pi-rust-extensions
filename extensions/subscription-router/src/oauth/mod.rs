@@ -6,7 +6,7 @@ pub mod callback;
 pub mod codex;
 
 use base64::Engine;
-use rand::RngCore;
+use rand::{TryRng, rngs::SysRng};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -38,10 +38,16 @@ pub fn pkce_challenge(verifier: &str) -> String {
     base64url(&Sha256::digest(verifier.as_bytes()))
 }
 
+fn fill_os_random(bytes: &mut [u8]) {
+    SysRng
+        .try_fill_bytes(bytes)
+        .expect("failed to obtain OS randomness");
+}
+
 /// A random 32-byte verifier (43 base64url characters) and its S256 challenge.
 pub fn generate_pkce() -> Pkce {
     let mut bytes = [0u8; 32];
-    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    fill_os_random(&mut bytes);
     let verifier = base64url(&bytes);
     let challenge = pkce_challenge(&verifier);
     Pkce {
@@ -52,7 +58,7 @@ pub fn generate_pkce() -> Pkce {
 
 pub fn random_hex(len: usize) -> String {
     let mut bytes = vec![0u8; len];
-    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    fill_os_random(&mut bytes);
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -217,4 +223,18 @@ pub async fn post_token(request: reqwest::RequestBuilder, label: &str) -> Result
         ));
     }
     serde_json::from_str(&body).map_err(|err| format!("{label} token response is not JSON: {err}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn random_hex_uses_two_lowercase_digits_per_byte() {
+        for len in [8, 16] {
+            let hex = random_hex(len);
+            assert_eq!(hex.len(), len * 2);
+            assert!(hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+        }
+    }
 }
