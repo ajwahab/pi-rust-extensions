@@ -5,54 +5,38 @@ pub fn strip_ansi(text: &str) -> Option<String> {
     if !text.contains(['\x1b', '\u{9b}']) {
         return None;
     }
-    let chars: Vec<char> = text.chars().collect();
+    let mut chars = text.chars();
     let mut out = String::with_capacity(text.len());
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '\u{9b}' {
-            i = skip_csi(&chars, i + 1);
-            continue;
-        }
-        if c != '\x1b' {
-            out.push(c);
-            i += 1;
-            continue;
-        }
-        match chars.get(i + 1) {
-            Some('[') => i = skip_csi(&chars, i + 2),
-            Some(']' | 'P' | 'X' | '^' | '_') => i = skip_string(&chars, i + 2),
-            Some(c) if ('\x20'..='\x2f').contains(c) => {
-                i += 2;
-                while i < chars.len() && ('\x20'..='\x2f').contains(&chars[i]) {
-                    i += 1;
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{9b}' => skip_csi(&mut chars),
+            '\x1b' => match chars.next() {
+                Some('[') => skip_csi(&mut chars),
+                Some(']' | 'P' | 'X' | '^' | '_') => skip_string(&mut chars),
+                Some('\x20'..='\x2f') => {
+                    chars.find(|c| !('\x20'..='\x2f').contains(c));
                 }
-                i += 1;
-            }
-            Some(_) => i += 2,
-            None => i += 1,
+                _ => {}
+            },
+            _ => out.push(c),
         }
     }
     Some(out)
 }
 
-fn skip_csi(chars: &[char], mut i: usize) -> usize {
-    while i < chars.len() && ('\x20'..='\x3f').contains(&chars[i]) {
-        i += 1;
-    }
-    (i + 1).min(chars.len())
+fn skip_csi(chars: &mut std::str::Chars<'_>) {
+    chars.find(|c| !('\x20'..='\x3f').contains(c));
 }
 
 /// Skips to the end of an OSC-like string: BEL or `ESC \`.
-fn skip_string(chars: &[char], mut i: usize) -> usize {
-    while i < chars.len() {
-        match chars[i] {
-            '\x07' => return i + 1,
-            '\x1b' if chars.get(i + 1) == Some(&'\\') => return i + 2,
-            _ => i += 1,
+fn skip_string(chars: &mut std::str::Chars<'_>) {
+    let mut escape = false;
+    for c in chars {
+        if c == '\x07' || (escape && c == '\\') {
+            break;
         }
+        escape = c == '\x1b';
     }
-    i
 }
 
 fn is_spinner(c: char) -> bool {
@@ -73,9 +57,12 @@ fn is_progress(line: &str) -> bool {
     let percent = bytes
         .windows(2)
         .any(|w| w[0].is_ascii_digit() && w[1] == b'%');
-    let glyph_bar = line.chars().filter(|c| is_bar(*c)).count() >= 3;
-    let ascii_bar = line.contains("[=") || line.contains("==>") || line.contains("##########");
-    percent || glyph_bar || ascii_bar || line.to_ascii_lowercase().contains(" eta ")
+    percent
+        || line.contains("[=")
+        || line.contains("==>")
+        || line.contains("##########")
+        || (!line.is_ascii() && line.chars().filter(|c| is_bar(*c)).nth(2).is_some())
+        || bytes.windows(5).any(|w| w.eq_ignore_ascii_case(b" eta "))
 }
 
 /// The line with digits, spinner frames, and bar glyphs folded, to spot updates of one bar.
@@ -110,30 +97,36 @@ fn same_bar(a: &str, b: &str) -> bool {
 /// Applies `\r` and backspace as a terminal does, drops spinner-only lines, and keeps the
 /// last line of each run of updates of one progress bar.
 pub fn progress(text: &str) -> Option<String> {
-    let mut lines: Vec<String> = Vec::new();
-    for raw in text.replace("\r\n", "\n").split('\n') {
+    let mut out = String::with_capacity(text.len());
+    let mut last_start = None;
+    for raw in text.split('\n') {
+        // A trailing CR in CRLF gives an empty part, skipped like any other empty update.
         let line = raw
             .rsplit('\r')
             .find(|part| !part.trim().is_empty())
             .unwrap_or("");
+        let edited;
         let line = if line.contains('\x08') {
-            backspace(line)
+            edited = backspace(line);
+            &edited
         } else {
-            line.to_owned()
+            line
         };
         let trimmed = line.trim();
         if !trimmed.is_empty() && trimmed.chars().all(is_spinner) {
             continue;
         }
-        if let Some(last) = lines.last_mut() {
-            if is_progress(&line) && is_progress(last) && same_bar(last, &line) {
-                *last = line;
-                continue;
+        if let Some(start) = last_start {
+            let last = &out[start..];
+            if is_progress(line) && is_progress(last) && same_bar(last, line) {
+                out.truncate(start);
+            } else {
+                out.push('\n');
             }
         }
-        lines.push(line);
+        last_start = Some(out.len());
+        out.push_str(line);
     }
-    let out = lines.join("\n");
     (out != text).then_some(out)
 }
 
@@ -175,6 +168,24 @@ mod tests {
         assert_eq!(strip_ansi("plain"), None);
         assert_eq!(strip_ansi("\u{9b}2Jclear").unwrap(), "clear");
         assert_eq!(strip_ansi("\x1bP1$r0m\x1b\\done").unwrap(), "done");
+    }
+
+    #[test]
+    fn consumes_escape_terminators_and_incomplete_sequences() {
+        let text = "界\x1b]title\x1b\x1b\\A\x1b( B字\u{9b}3;1m✓\x1b[32";
+        assert_eq!(strip_ansi(text).unwrap(), "界A字✓");
+        for end in ["\x1b", "\x1b(", "\x1b]title", "\x1bPdata\x1b", "\u{9b}"] {
+            assert_eq!(strip_ansi(&format!("ok{end}")).unwrap(), "ok");
+        }
+    }
+
+    #[test]
+    fn progress_preserves_blank_lines_and_unicode_boundaries() {
+        let text = "\r\n界\r\ncopy 1 ETA 5s\r\n⠋\ncopy 20 ETA 2s\n\nab\x08c\r\n";
+        assert_eq!(progress(text).unwrap(), "\n界\ncopy 20 ETA 2s\n\nac\n");
+        assert_eq!(progress("a 1 eTa 3s\na 2 eTa 2s").unwrap(), "a 2 eTa 2s");
+        assert_eq!(progress("□□ 1\n□□ 2"), None);
+        assert_eq!(progress("□□□ 1\n□□□ 2").unwrap(), "□□□ 2");
     }
 
     #[test]
