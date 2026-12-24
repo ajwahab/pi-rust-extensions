@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use pi_ext_sdk::{Host, Snapshot};
@@ -69,6 +70,8 @@ pub struct Runtime {
     state: Mutex<State>,
     pub async_slots: Arc<Semaphore>,
     pub hook_slots: SessionSlots,
+    /// Whether the extension subscribed to the events hooks need (see `HOOK_EVENTS`).
+    subscribed: AtomicBool,
 }
 
 impl Runtime {
@@ -78,6 +81,7 @@ impl Runtime {
             state: Mutex::new(State::default()),
             async_slots: Arc::new(Semaphore::new(ASYNC_LIMIT)),
             hook_slots: SessionSlots::default(),
+            subscribed: AtomicBool::new(false),
         })
     }
 
@@ -98,7 +102,8 @@ impl Runtime {
         state_dir(&self.agent_dir(host)).join(name)
     }
 
-    /// Reloads all config files and notifies once when project files were skipped.
+    /// Reloads all config files and notifies once when project files were skipped. The first
+    /// load with a hook subscribes to the events hooks run on.
     pub async fn reload(&self, host: &Host, snap: &Snapshot) {
         let agent_dir = self.agent_dir(host);
         let cwd = PathBuf::from(&snap.cwd);
@@ -114,7 +119,7 @@ impl Runtime {
             project_trusted,
         };
         let loaded = config::load(&input);
-        let notice = {
+        let (notices, any_hook) = {
             let mut state = self.lock();
             state.flag_trust_all = snap.flag_bool(TRUST_ALL_FLAG);
             if state.trust.is_none() {
@@ -136,10 +141,17 @@ impl Runtime {
             });
             state.notified_untrusted |= notice.is_some();
             let conflicts = conflict_notice(&loaded, &mut state.warned_conflicts);
+            let any_hook = !loaded.hooks.is_empty();
             state.loaded = Some(loaded);
-            [notice, conflicts]
+            ([notice, conflicts], any_hook)
         };
-        for notice in notice.into_iter().flatten() {
+        if any_hook && !self.subscribed.swap(true, Ordering::AcqRel) {
+            if let Err(err) = crate::subscribe_hook_events(host).await {
+                self.subscribed.store(false, Ordering::Release);
+                pi_ext_sdk::warn!("hooks: cannot subscribe to hook events: {err}");
+            }
+        }
+        for notice in notices.into_iter().flatten() {
             pi_ext_sdk::warn!("{notice}");
             let _ = host.notify_warning(notice).await;
         }

@@ -61,6 +61,51 @@ fn tool_call(command: Value) -> Value {
     json!({ "type": "tool_call", "toolCallId": "t1", "toolName": "bash", "input": command })
 }
 
+/// Without hooks pi sends only the session events; the first load that finds a hook subscribes
+/// to the rest in one request.
+#[tokio::test]
+async fn hook_events_wait_for_a_configured_hook() {
+    let started = json!({ "type": "session_start", "reason": "startup" });
+    let bare = env();
+    let mut host = TestHost::start(extension(bare.paths.clone()));
+    let init = host.initialize().await;
+    assert_eq!(
+        init["events"],
+        json!(["session_start", "session_shutdown"]),
+        "{init}"
+    );
+    let ctx = hooks_ctx(&bare.cwd, false, true);
+    host.event(1, "session_start", started.clone(), ctx).await;
+    assert!(host.subscribed.is_empty(), "{:?}", host.subscribed);
+    host.finish().await.unwrap();
+
+    let env = env();
+    let cmd = script(&env, "ok.sh", "exit 0");
+    write_hooks(
+        &env.paths.claude_dir.join("settings.json"),
+        "PreToolUse",
+        Some("Bash"),
+        &cmd,
+    );
+    let mut host = start(&env).await;
+    let ctx = hooks_ctx(&env.cwd, false, true);
+    host.event(1, "session_start", started, ctx).await;
+    for event in [
+        "tool_call",
+        "tool_result",
+        "input",
+        "agent_settled",
+        "before_provider_request",
+    ] {
+        assert!(
+            host.subscribed.iter().any(|e| e == event),
+            "{event}: {:?}",
+            host.subscribed
+        );
+    }
+    host.finish().await.unwrap();
+}
+
 #[tokio::test]
 async fn pre_tool_use_deny_blocks_tool_call() {
     let env = env();

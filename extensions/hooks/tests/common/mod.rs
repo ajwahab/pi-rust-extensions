@@ -14,6 +14,8 @@ pub struct TestHost {
     writer: Option<WriteHalf<DuplexStream>>,
     lines: Lines<BufReader<ReadHalf<DuplexStream>>>,
     server: JoinHandle<pi_ext_sdk::Result<()>>,
+    /// Events the extension subscribed to after `initialize`, in order.
+    pub subscribed: Vec<String>,
 }
 
 impl TestHost {
@@ -26,6 +28,7 @@ impl TestHost {
             writer: Some(write),
             lines: BufReader::new(read).lines(),
             server,
+            subscribed: Vec::new(),
         }
     }
 
@@ -50,13 +53,26 @@ impl TestHost {
             .await;
     }
 
+    /// The next message, after answering `register.events` as pi does.
     pub async fn recv(&mut self) -> Value {
-        let line = tokio::time::timeout(Duration::from_secs(5), self.lines.next_line())
-            .await
-            .expect("timed out waiting for the extension")
-            .unwrap()
-            .expect("extension closed stdout");
-        serde_json::from_str(&line).unwrap()
+        loop {
+            let line = tokio::time::timeout(Duration::from_secs(5), self.lines.next_line())
+                .await
+                .expect("timed out waiting for the extension")
+                .unwrap()
+                .expect("extension closed stdout");
+            let message: Value = serde_json::from_str(&line).unwrap();
+            if message["method"] != "register.events" {
+                return message;
+            }
+            let events = message["params"]["events"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            self.subscribed
+                .extend(events.iter().filter_map(|e| e.as_str().map(String::from)));
+            self.answer(&message["id"].clone(), Value::Null).await;
+        }
     }
 
     /// Receives the next message and checks it is a request for `method`.
