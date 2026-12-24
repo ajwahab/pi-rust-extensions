@@ -2,6 +2,14 @@
 
 All notable changes to pi-rust-extensions are documented here. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, breaking changes bump the minor version.
 
+## [0.5.33] - 2026-12-23
+
+### Fixed
+
+- **recap:** keep complete preview sentences ([83ae78d](https://github.com/yannelli/pi-rust-extensions/commit/83ae78dc310058d78359b42356ccdfc8fb77fc1a))
+- **recap:** wait for quiet sessions ([4bd490a](https://github.com/yannelli/pi-rust-extensions/commit/4bd490a824918544b409166c64ee237916537c48))
+- **recap:** shorten recap previews ([ea95947](https://github.com/yannelli/pi-rust-extensions/commit/ea9594782291b87d8767daa647e47f5abde56aa3))
+
 ## [0.5.32] - 2026-12-23
 
 ### Added
