@@ -2,6 +2,19 @@
 
 All notable changes to pi-rust-extensions are documented here. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, breaking changes bump the minor version.
 
+## [0.5.35] - 2026-12-24
+
+### Changed
+
+- **observational-memory:** check turns against the remaining headroom ([883badc](https://github.com/yannelli/pi-rust-extensions/commit/883badc90665daca64b3ba9d41a4a993fe719f66))
+- **iterm2:** subscribe only inside iTerm2 ([4e74a93](https://github.com/yannelli/pi-rust-extensions/commit/4e74a934ba19d5a8fa0f43b7067d9b30c4387d8b))
+- **statusline:** skip render events outside the TUI ([adecd93](https://github.com/yannelli/pi-rust-extensions/commit/adecd93f67af5c3b105c4efc8359afc6cd3f425d))
+- **hooks:** subscribe once a hook exists ([dac38c6](https://github.com/yannelli/pi-rust-extensions/commit/dac38c69a3aeadb43ad54dc37887e088687b9c8a))
+- **sdk:** direct stdio and deferred event subscriptions ([da9c91d](https://github.com/yannelli/pi-rust-extensions/commit/da9c91d42a52a966ed3e15a86f89f0fcfd870899))
+- **tool-results:** stream terminal cleanup ([1de1756](https://github.com/yannelli/pi-rust-extensions/commit/1de175622db746a7952e9ec7b98634fcdb5bd389))
+- **todo:** reuse committed task snapshots ([03a1229](https://github.com/yannelli/pi-rust-extensions/commit/03a1229da3b989a62f81fb59cf50dc2fde84a36a))
+- **sdk:** serialize protocol messages directly ([9b1791a](https://github.com/yannelli/pi-rust-extensions/commit/9b1791a125a1f7c06a5883506bd5ae096dc7d43b))
+
 ## [0.5.34] - 2026-12-24
 
 ### Added
