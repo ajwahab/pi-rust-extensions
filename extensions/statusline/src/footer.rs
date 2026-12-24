@@ -338,6 +338,12 @@ impl Footer {
     }
 }
 
+/// Whether this pi process runs the TUI, also before it binds the UI. The mode does not change.
+pub(crate) fn runs_in_tui(host: &Host) -> bool {
+    let snapshot = host.snapshot().and_then(|snapshot| snapshot.mode.clone());
+    snapshot.as_deref() == Some("tui") || host.init().is_some_and(|init| init.mode == "tui")
+}
+
 /// pi loads extensions before it binds the UI, so `initialize` reports the load-time mode;
 /// the ctx snapshot has the current one.
 pub(crate) fn is_tui(host: &Host) -> bool {

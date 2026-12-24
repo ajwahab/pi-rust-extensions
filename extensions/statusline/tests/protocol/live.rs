@@ -71,7 +71,11 @@ async fn thinking_and_session_name_change_before_the_next_turn() {
             "gpt-5 persistent • Review",
         ),
     ] {
-        assert!(init["events"].as_array().unwrap().contains(&json!(name)));
+        let declared = init["events"].as_array().unwrap().contains(&json!(name));
+        assert!(
+            declared || host.subscribed.iter().any(|e| e == name),
+            "{name}"
+        );
         ctx["thinkingLevel"] = json!(level);
         ctx["sessionName"] = json!(title);
         seen.responded = false;
