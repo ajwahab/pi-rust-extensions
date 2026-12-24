@@ -1,38 +1,16 @@
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use serde_json::{Value, json};
 
-use crate::archives::{self, Archive, CHECKSUMS, TARGETS};
+use crate::archives::{self, Archive, TARGETS};
 use crate::catalog::{build_index, is_extension_name, is_version, render};
 
 const DIGEST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Self {
-        static COUNTER: AtomicUsize = AtomicUsize::new(0);
-        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path =
-            std::env::temp_dir().join(format!("marketplace-index-{}-{n}", std::process::id()));
-        std::fs::create_dir_all(&path).unwrap();
-        Self(path)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 fn sample_archives() -> Vec<Archive> {
-    TARGETS
-        .iter()
-        .map(|target| Archive {
+    archives::archive_keys()
+        .map(|(binary, target)| Archive {
+            binary,
             target,
-            file_name: archives::archive_name(target),
+            file_name: archives::archive_name(binary, target),
             sha256: DIGEST.to_string(),
             size: 10,
         })
@@ -54,13 +32,17 @@ fn repository_catalog_is_valid() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../marketplace.json");
     let catalog: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let version = env!("CARGO_PKG_VERSION");
-    build_index(
+    let index = build_index(
         &catalog,
         &format!("v{version}"),
         version,
         &sample_archives(),
     )
     .expect("marketplace.json must pass the release index generator");
+    for binary in archives::BINARIES {
+        let entries = index["extensions"].as_array().unwrap();
+        assert!(entries.iter().any(|entry| entry["binary"] == binary));
+    }
 }
 
 fn build_error(catalog: &Value) -> String {
@@ -111,6 +93,40 @@ fn builds_contract_index() {
             "extensions"
         ]
     );
+}
+
+#[test]
+fn separate_binaries_keep_their_own_archives() {
+    let mut catalog = sample_catalog();
+    let extra = "pi-rust-ext-extra";
+    catalog["extensions"].as_array_mut().unwrap().push(json!({
+        "name": "chrome", "displayName": "Chrome", "description": "Browser", "binary": extra
+    }));
+    let mut archives = sample_archives();
+    for archive in &mut archives {
+        if archive.binary == extra {
+            archive.size = 321;
+            archive.sha256 = "a".repeat(64);
+        }
+    }
+    let index = build_index(&catalog, "v0.1.0", "0.1.0", &archives).unwrap();
+    assert_eq!(index["extensions"][0]["binary"], "pi-rust-ext");
+    assert_eq!(index["extensions"][1]["binary"], extra);
+    assert_eq!(index["extensions"][1]["platforms"], json!(TARGETS));
+    for target in TARGETS {
+        let entry = &index["binaries"][extra][target];
+        assert_eq!(entry["size"], 321);
+        assert_eq!(entry["sha256"], "a".repeat(64));
+        assert!(
+            entry["url"]
+                .as_str()
+                .unwrap()
+                .ends_with(&archives::archive_name(extra, target))
+        );
+        assert_eq!(index["binaries"]["pi-rust-ext"][target]["size"], 10);
+    }
+    archives.pop();
+    assert!(build_index(&catalog, "v0.1.0", "0.1.0", &archives).is_err());
 }
 
 #[test]
@@ -173,10 +189,7 @@ fn rejects_invalid_extensions() {
             "invalid extension name",
         ),
         (entry(json!({ "name": "Todo" })), "invalid extension name"),
-        (
-            entry(json!({ "binary": "other" })),
-            "unknown field \"binary\"",
-        ),
+        (entry(json!({ "binary": "other" })), "unknown binary"),
         (
             entry(json!({ "platforms": [] })),
             "unknown field \"platforms\"",
@@ -221,61 +234,4 @@ fn validates_names_and_versions() {
     ] {
         assert!(!is_version(bad), "{bad}");
     }
-}
-
-#[test]
-fn parses_checksum_lines() {
-    let text = format!("{DIGEST}  a.tar.gz\n{DIGEST} *b.zip\n\n");
-    let sums = archives::parse_checksums(&text).unwrap();
-    assert_eq!(sums["a.tar.gz"], DIGEST);
-    assert_eq!(sums["b.zip"], DIGEST);
-}
-
-#[test]
-fn rejects_bad_checksum_lines() {
-    let upper = DIGEST.to_uppercase();
-    let cases = [
-        format!("{upper}  a.tar.gz"),
-        format!("{}  a.tar.gz", &DIGEST[1..]),
-        format!("{DIGEST}  ../a.tar.gz"),
-        format!("{DIGEST}  dir/a.tar.gz"),
-        format!("{DIGEST}  a\\b"),
-        format!("{DIGEST}a.tar.gz"),
-        format!("{DIGEST}  a.zip\n{DIGEST}  a.zip"),
-    ];
-    for text in cases {
-        assert!(archives::parse_checksums(&text).is_err(), "{text}");
-    }
-}
-
-#[test]
-fn collects_archives_from_directory() {
-    let dir = TempDir::new();
-    let mut sums = String::new();
-    for (i, target) in TARGETS.iter().enumerate() {
-        let name = archives::archive_name(target);
-        std::fs::write(dir.0.join(&name), vec![0u8; i + 1]).unwrap();
-        sums.push_str(&format!("{DIGEST}  {name}\n"));
-    }
-    std::fs::write(dir.0.join(CHECKSUMS), &sums).unwrap();
-    let found = archives::collect(&dir.0).unwrap();
-    assert_eq!(found.len(), 5);
-    assert_eq!(found[4].file_name, "pi-rust-ext-x86_64-pc-windows-msvc.zip");
-    assert_eq!(found[4].size, 5);
-
-    std::fs::remove_file(dir.0.join("pi-rust-ext-x86_64-apple-darwin.tar.gz")).unwrap();
-    assert!(archives::collect(&dir.0).is_err());
-}
-
-#[test]
-fn rejects_target_missing_from_checksums() {
-    let dir = TempDir::new();
-    let name = archives::archive_name(TARGETS[0]);
-    std::fs::write(dir.0.join(&name), b"x").unwrap();
-    std::fs::write(dir.0.join(CHECKSUMS), format!("{DIGEST}  {name}\n")).unwrap();
-    let error = archives::collect(&dir.0).unwrap_err();
-    assert!(
-        error.contains("no entry for pi-rust-ext-x86_64-apple-darwin.tar.gz"),
-        "{error}"
-    );
 }

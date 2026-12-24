@@ -180,11 +180,11 @@ jobs:
           ZIG: ${{ matrix.zig }}
         run: |
           if [ "$ZIG" = true ]; then
-            cargo zigbuild --release --locked -p pi-rust-ext --target "$TARGET"
+            cargo zigbuild --release --locked -p pi-rust-ext --bins --target "$TARGET"
           else
-            cargo build --release --locked -p pi-rust-ext --target "$TARGET"
+            cargo build --release --locked -p pi-rust-ext --bins --target "$TARGET"
           fi
-      # Archive root: the binary (pi-rust-ext or pi-rust-ext.exe), LICENSE, and README.md.
+      # Pi extracts one binary from each archive.
       - name: Package
         shell: bash
         env:
@@ -192,14 +192,16 @@ jobs:
         run: |
           mkdir -p stage dist
           cp README.md LICENSE stage/
-          if [ "$RUNNER_OS" = Windows ]; then
-            cp "target/$TARGET/release/pi-rust-ext.exe" stage/
-            (cd stage && 7z a -tzip -bso0 "../dist/pi-rust-ext-$TARGET.zip" pi-rust-ext.exe LICENSE README.md)
-          else
-            cp "target/$TARGET/release/pi-rust-ext" stage/
-            chmod 755 stage/pi-rust-ext
-            tar -C stage -czf "dist/pi-rust-ext-$TARGET.tar.gz" pi-rust-ext LICENSE README.md
-          fi
+          for binary in pi-rust-ext pi-rust-ext-extra; do
+            if [ "$RUNNER_OS" = Windows ]; then
+              cp "target/$TARGET/release/$binary.exe" stage/
+              (cd stage && 7z a -tzip -bso0 "../dist/$binary-$TARGET.zip" "$binary.exe" LICENSE README.md)
+            else
+              cp "target/$TARGET/release/$binary" stage/
+              chmod 755 "stage/$binary"
+              tar -C stage -czf "dist/$binary-$TARGET.tar.gz" "$binary" LICENSE README.md
+            fi
+          done
           rm -rf stage
           ls -l dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

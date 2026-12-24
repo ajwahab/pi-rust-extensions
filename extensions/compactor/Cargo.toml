@@ -14,7 +14,6 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 regex.workspace = true
-chrono.workspace = true
 
 [dev-dependencies]
 pi-ext-e2e = { path = "../../crates/pi-ext-e2e" }

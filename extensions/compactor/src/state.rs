@@ -5,6 +5,7 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use pi_ext_sdk::{DeliverAs, Host, Snapshot};
 use serde_json::{Value, json};
@@ -108,7 +109,13 @@ pub fn load_config(host: &Host, snapshot: &Snapshot) -> Config {
 }
 
 pub fn now_ms() -> u64 {
-    chrono::Utc::now().timestamp_millis().max(0) as u64
+    epoch_ms(SystemTime::now())
+}
+
+fn epoch_ms(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH).map_or(0, |duration| {
+        u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+    })
 }
 
 /// Writes the last plan to `<agentDir>/ext/compactor/debug.json` (mode 0600) when `debug` is on.
@@ -237,8 +244,23 @@ pub async fn watch_active_work(host: Host, shared: Shared) -> pi_ext_sdk::Result
 }
 
 #[cfg(test)]
-mod active_work_tests {
-    use super::State;
+mod tests {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    use super::{State, epoch_ms};
+
+    #[test]
+    fn epoch_ms_saturates_and_truncates_to_whole_milliseconds() {
+        assert_eq!(epoch_ms(UNIX_EPOCH - Duration::from_millis(1)), 0);
+        assert_eq!(epoch_ms(UNIX_EPOCH), 0);
+        assert_eq!(
+            epoch_ms(UNIX_EPOCH + Duration::from_micros(1_234_567)),
+            1_234
+        );
+        if let Some(time) = UNIX_EPOCH.checked_add(Duration::from_secs(u64::MAX / 1_000 + 1)) {
+            assert_eq!(epoch_ms(time), u64::MAX);
+        }
+    }
 
     #[test]
     fn blocks_of_another_session_are_dropped_and_a_switch_clears_the_rest() {

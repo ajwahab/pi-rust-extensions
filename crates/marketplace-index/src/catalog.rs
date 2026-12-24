@@ -1,8 +1,8 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value, json};
 
-use crate::archives::{Archive, BINARY};
+use crate::archives::{Archive, BINARIES, DEFAULT_BINARY, TARGETS};
 
 pub const REPOSITORY: &str = "yannelli/pi-rust-extensions";
 pub const SCHEMA_VERSION: u64 = 1;
@@ -15,7 +15,8 @@ const CATALOG_KEYS: [&str; 4] = [
     "minPiVersion",
     "extensions",
 ];
-const EXTENSION_KEYS: [&str; 6] = [
+const EXTENSION_KEYS: [&str; 7] = [
+    "binary",
     "name",
     "displayName",
     "description",
@@ -59,18 +60,30 @@ pub fn build_index(
     }
 
     let base = format!("https://github.com/{REPOSITORY}/releases/download/{tag}");
-    let mut targets = Map::new();
+    let mut binaries = BTreeMap::new();
     for archive in archives {
         let entry = json!({
             "url": format!("{base}/{}", archive.file_name),
             "sha256": archive.sha256,
             "size": archive.size,
         });
+        let targets = binaries.entry(archive.binary).or_insert_with(Map::new);
         if targets.insert(archive.target.to_string(), entry).is_some() {
-            return Err(format!("duplicate archive for {}", archive.target));
+            return Err(format!(
+                "duplicate archive for {} on {}",
+                archive.binary, archive.target
+            ));
         }
     }
-    let platforms: Vec<&str> = archives.iter().map(|a| a.target).collect();
+
+    for (binary, target) in crate::archives::archive_keys() {
+        if !binaries
+            .get(binary)
+            .is_some_and(|targets| targets.contains_key(target))
+        {
+            return Err(format!("missing archive for {binary} on {target}"));
+        }
+    }
 
     let entries = catalog
         .get("extensions")
@@ -79,7 +92,7 @@ pub fn build_index(
     let mut names = BTreeSet::new();
     let mut extensions = Vec::with_capacity(entries.len());
     for entry in entries {
-        let extension = build_extension(entry, version, &platforms)?;
+        let extension = build_extension(entry, version)?;
         let name = extension["name"].as_str().unwrap_or_default().to_string();
         if !names.insert(name.clone()) {
             return Err(format!("marketplace.json: duplicate extension {name:?}"));
@@ -93,7 +106,7 @@ pub fn build_index(
         "tag": tag,
         "protocolVersion": protocol_version,
         "minPiVersion": min_pi_version,
-        "binaries": { BINARY: targets },
+        "binaries": binaries,
         "extensions": extensions,
     }))
 }
@@ -105,7 +118,7 @@ pub fn render(index: &Value) -> String {
     text
 }
 
-fn build_extension(entry: &Value, version: &str, platforms: &[&str]) -> Result<Value, String> {
+fn build_extension(entry: &Value, version: &str) -> Result<Value, String> {
     let entry = as_object(entry, "extension")?;
     let name = entry
         .get("name")
@@ -121,6 +134,10 @@ fn build_extension(entry: &Value, version: &str, platforms: &[&str]) -> Result<V
     let extension_version = optional_string(entry, "version", &context)?.unwrap_or(version);
     if !is_version(extension_version) {
         return Err(format!("{context}: invalid version {extension_version:?}"));
+    }
+    let binary = optional_string(entry, "binary", &context)?.unwrap_or(DEFAULT_BINARY);
+    if !BINARIES.contains(&binary) {
+        return Err(format!("{context}: unknown binary {binary:?}"));
     }
     let args = match entry.get("args") {
         None => vec![name.to_string()],
@@ -140,10 +157,10 @@ fn build_extension(entry: &Value, version: &str, platforms: &[&str]) -> Result<V
         "displayName": display_name,
         "description": description,
         "version": extension_version,
-        "binary": BINARY,
+        "binary": binary,
         "args": args,
         "tags": tags,
-        "platforms": platforms,
+        "platforms": TARGETS,
     }))
 }
 

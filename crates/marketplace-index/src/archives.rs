@@ -1,7 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-pub const BINARY: &str = "pi-rust-ext";
+#[cfg(test)]
+mod tests;
+
+pub const DEFAULT_BINARY: &str = "pi-rust-ext";
+pub const BINARIES: [&str; 2] = [DEFAULT_BINARY, "pi-rust-ext-extra"];
 pub const CHECKSUMS: &str = "SHA256SUMS";
 pub const TARGETS: [&str; 5] = [
     "aarch64-apple-darwin",
@@ -13,19 +17,26 @@ pub const TARGETS: [&str; 5] = [
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Archive {
+    pub binary: &'static str,
     pub target: &'static str,
     pub file_name: String,
     pub sha256: String,
     pub size: u64,
 }
 
-pub fn archive_name(target: &str) -> String {
+pub fn archive_keys() -> impl Iterator<Item = (&'static str, &'static str)> {
+    BINARIES
+        .into_iter()
+        .flat_map(|binary| TARGETS.map(|target| (binary, target)))
+}
+
+pub fn archive_name(binary: &str, target: &str) -> String {
     let extension = if target.contains("-windows-") {
         "zip"
     } else {
         "tar.gz"
     };
-    format!("{BINARY}-{target}.{extension}")
+    format!("{binary}-{target}.{extension}")
 }
 
 /// Parses `sha256sum` output: `<64 hex>  <name>` or `<64 hex> *<name>`, one file per line.
@@ -61,16 +72,15 @@ pub fn parse_checksums(text: &str) -> Result<BTreeMap<String, String>, String> {
     Ok(sums)
 }
 
-/// Reads `<dir>/SHA256SUMS` and returns one archive for each target, in `TARGETS` order.
+/// Reads `<dir>/SHA256SUMS` and returns one archive for each binary and target.
 pub fn collect(dir: &Path) -> Result<Vec<Archive>, String> {
     let sums_path = dir.join(CHECKSUMS);
     let text = std::fs::read_to_string(&sums_path)
         .map_err(|e| format!("read {}: {e}", sums_path.display()))?;
     let sums = parse_checksums(&text)?;
-    TARGETS
-        .iter()
-        .map(|target| {
-            let file_name = archive_name(target);
+    archive_keys()
+        .map(|(binary, target)| {
+            let file_name = archive_name(binary, target);
             let sha256 = sums
                 .get(&file_name)
                 .ok_or_else(|| format!("{CHECKSUMS} has no entry for {file_name}"))?
@@ -81,7 +91,11 @@ pub fn collect(dir: &Path) -> Result<Vec<Archive>, String> {
             if !metadata.is_file() {
                 return Err(format!("{} is not a regular file", path.display()));
             }
+            if metadata.len() == 0 {
+                return Err(format!("{file_name} is empty"));
+            }
             Ok(Archive {
+                binary,
                 target,
                 file_name,
                 sha256,

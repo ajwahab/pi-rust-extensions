@@ -8,7 +8,7 @@ fn recap_tool_ends_the_run_without_another_model_request() {
         return;
     }
     let args = json!({ "headline": "The fix is in.", "done": ["Fixed the parser"] });
-    let output = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext"))
+    let output = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext-extra"))
         .args(["recap"])
         .turns([Turn::tool_call("recap", args), Turn::text("not requested")])
         .prompt("Recap the parser fix")

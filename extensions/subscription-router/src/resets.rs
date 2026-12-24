@@ -4,7 +4,6 @@
 use std::time::Duration;
 
 use pi_ext_sdk::Host;
-use rand::RngCore;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -107,7 +106,7 @@ pub async fn list(host: &Host, state: &State, slot: u32) -> Result<ResetCredits,
 /// A random version 4 UUID: the backend's idempotency key for one redeem.
 fn request_id() -> String {
     let mut bytes = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut bytes);
+    rand::fill(&mut bytes);
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();

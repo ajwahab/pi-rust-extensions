@@ -7,7 +7,7 @@ fn recall_unknown_id_through_pi() {
     if pi_bin_or_skip().is_none() {
         return;
     }
-    let output = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext"))
+    let output = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext-extra"))
         .args(["observational-memory"])
         .turns([
             Turn::tool_call("recall", json!({ "id": "abcdefabcdef" })),

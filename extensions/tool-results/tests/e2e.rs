@@ -23,7 +23,7 @@ fn bash_output_is_cleaned_stored_and_read_back() {
         .collect();
     let id = result_id("call_0_0", &hash(&format!("\x1b[31mred\x1b[0m\n{rows}")));
     let command = "printf '\\033[31mred\\033[0m\\n'; seq -f 'row %g of the test output' 1 1200";
-    let output = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext"))
+    let output = Run::new(cargo_bin("pi-rust-ext", "pi-rust-ext-extra"))
         .args(["tool-results"])
         .settings(json!({}))
         .file("agent/ext/tool-results.json", r#"{ "threshold": 5000 }"#)

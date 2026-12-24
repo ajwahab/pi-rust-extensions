@@ -6,7 +6,7 @@
 
 Extensions for [pi-rust](https://github.com/yannelli/pi-rust), written in Rust.
 
-All extensions build into one binary, `pi-rust-ext`. Each release attaches the binary for each supported target, a signed `index.json`, and its signature. pi-rust checks the Ed25519 signature of the index and the SHA-256 of each download before it installs an extension.
+Each extension runs from one of two binaries. `pi-rust-ext` contains extensions that need only the SDK's dependencies. `pi-rust-ext-extra` contains extensions that need additional libraries such as HTTP, TLS, or regex. Pi downloads only the binary for the extension you install and shares it with other extensions from the same group and release. It checks the Ed25519 signature of `index.json` and the SHA-256 of each download.
 
 ## Install an extension
 
@@ -85,7 +85,7 @@ For example, `pi install marketplace:todo`. You can also open `/extensions` in t
 | Path | Contents |
 | --- | --- |
 | `crates/pi-ext-sdk` | Rust SDK for the pi-rust native extension protocol |
-| `crates/pi-rust-ext` | The multi-call binary |
+| `crates/pi-rust-ext` | The two multi-call binaries |
 | `extensions/<name>` | One crate for each extension |
 | `crates/marketplace-index` | Writes the release `index.json` |
 | `crates/xtask` | Release tooling: `cargo xtask plan`, `prepare`, `notes`, and `check-tag` |

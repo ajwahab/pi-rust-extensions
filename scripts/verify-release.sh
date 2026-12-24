@@ -75,24 +75,39 @@ semver="\\A$numeric\\.$numeric\\.$numeric(-$pre_id(\\.$pre_id)*)?\\z"
 jq -e --arg pattern "$semver" \
   '.minPiVersion | if type == "string" then test($pattern) else false end' "$index" > /dev/null \
   || die "minPiVersion is not a SemVer string: $(jq -c '.minPiVersion' "$index")"
-[ "$(jq -r '.binaries["pi-rust-ext"] | length' "$index")" = 5 ] || die "index does not list 5 targets"
 
-for target in $TARGETS; do
-  case "$target" in
-    *-windows-*) name="pi-rust-ext-$target.zip" ;;
-    *) name="pi-rust-ext-$target.tar.gz" ;;
-  esac
-  entry="$(jq -r --arg t "$target" '.binaries["pi-rust-ext"][$t] // empty | [.url, .sha256, .size] | @tsv' "$index")"
-  [ -n "$entry" ] || die "index has no $target archive"
-  IFS=$'\t' read -r url sha256 size <<< "$entry"
-  [ "$url" = "$base/$name" ] || die "$target: unexpected URL $url"
-  [[ "$sha256" =~ ^[0-9a-f]{64}$ ]] || die "$target: invalid sha256"
-  [ $# -eq 2 ] || download "$url" "$dir/$name"
-  [ -f "$dir/$name" ] || die "missing archive: $name"
-  actual_sha="$(shasum -a 256 "$dir/$name" | cut -d' ' -f1)"
-  actual_size="$(wc -c < "$dir/$name" | tr -d ' ')"
-  [ "$actual_sha" = "$sha256" ] || die "$name: SHA-256 $actual_sha does not match index $sha256"
-  [ "$actual_size" = "$size" ] || die "$name: size $actual_size does not match index $size"
-  echo "ok: $name"
+# Legacy releases only have pi-rust-ext. Validate every key before it reaches the shell.
+binaries="$(jq -er '
+  .binaries | select(type == "object" and has("pi-rust-ext"))
+  | keys | select(all(.[]; . == "pi-rust-ext" or . == "pi-rust-ext-extra")) | .[]
+' "$index")" || die "missing or invalid binary name in index"
+jq -e '
+  .binaries as $groups | .extensions | type == "array" and all(.[];
+    .binary as $name | ($name | type == "string") and ($groups | has($name))
+  )
+' "$index" > /dev/null || die "extension references a missing or invalid binary"
+
+for binary in $binaries; do
+  jq -e --arg b "$binary" '.binaries[$b] | type == "object" and length == 5' "$index" > /dev/null \
+    || die "$binary: index does not list 5 targets"
+  for target in $TARGETS; do
+    case "$target" in
+      *-windows-*) name="$binary-$target.zip" ;;
+      *) name="$binary-$target.tar.gz" ;;
+    esac
+    entry="$(jq -r --arg b "$binary" --arg t "$target" \
+      '.binaries[$b][$t] // empty | [.url, .sha256, .size] | @tsv' "$index")"
+    [ -n "$entry" ] || die "$binary: index has no $target archive"
+    IFS=$'\t' read -r url sha256 size <<< "$entry"
+    [ "$url" = "$base/$name" ] || die "$name: unexpected URL $url"
+    [[ "$sha256" =~ ^[0-9a-f]{64}$ ]] || die "$name: invalid sha256"
+    [ $# -eq 2 ] || download "$url" "$dir/$name"
+    [ -f "$dir/$name" ] || die "missing archive: $name"
+    actual_sha="$(shasum -a 256 "$dir/$name" | cut -d' ' -f1)"
+    actual_size="$(wc -c < "$dir/$name" | tr -d ' ')"
+    [ "$actual_sha" = "$sha256" ] || die "$name: SHA-256 $actual_sha does not match index $sha256"
+    [ "$actual_size" = "$size" ] || die "$name: size $actual_size does not match index $size"
+    echo "ok: $name"
+  done
 done
 echo "verified $tag"
