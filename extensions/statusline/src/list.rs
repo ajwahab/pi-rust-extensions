@@ -1,9 +1,8 @@
 //! A keyboard settings list: each item opens a searchable list of values.
 
 use pi_ext_sdk::Key;
-use pi_ext_sdk::style::{self, truncate};
 
-use crate::colors::ThemeColor;
+mod render;
 
 const VISIBLE: usize = 10;
 
@@ -44,9 +43,26 @@ pub struct SettingsList {
 pub fn value_label(value: &str) -> &str {
     match value {
         "" => "none",
+        "active" => "when on",
+        "available" => "when supported",
         " " => "1 space",
         "  " => "2 spaces",
+        " · " => "dot ( · )",
+        " | " => "pipe ( | )",
         value => value,
+    }
+}
+
+fn move_cursor(cursor: usize, count: usize, key: &Key) -> usize {
+    let last = count.saturating_sub(1);
+    match key {
+        Key::Up => cursor.checked_sub(1).unwrap_or(last),
+        Key::Down => (cursor + 1) % count.max(1),
+        Key::Home => 0,
+        Key::End => last,
+        Key::PageUp => cursor.saturating_sub(VISIBLE),
+        Key::PageDown => (cursor + VISIBLE).min(last),
+        _ => cursor,
     }
 }
 
@@ -75,6 +91,13 @@ impl SettingsList {
         }
     }
 
+    pub(crate) fn selected_id(&self) -> Option<&str> {
+        if self.submenu.is_some() {
+            return None;
+        }
+        self.items.get(self.selected).map(|item| item.id.as_str())
+    }
+
     /// The item id and the value under the cursor of the open value list.
     pub fn highlighted(&self) -> Option<(String, String)> {
         let submenu = self.submenu.as_ref()?;
@@ -88,7 +111,9 @@ impl SettingsList {
             .values
             .iter()
             .filter(|value| {
-                filter.is_empty() || value_label(value).to_lowercase().contains(&filter)
+                filter.is_empty()
+                    || value.to_lowercase().contains(&filter)
+                    || value_label(value).to_lowercase().contains(&filter)
             })
             .cloned()
             .collect()
@@ -107,19 +132,6 @@ impl SettingsList {
                         None => ListOutput::None,
                     };
                 }
-                Key::Up => {
-                    submenu.cursor = submenu
-                        .cursor
-                        .checked_sub(1)
-                        .unwrap_or(values.len().saturating_sub(1))
-                }
-                Key::Down => {
-                    submenu.cursor = if submenu.cursor + 1 >= values.len() {
-                        0
-                    } else {
-                        submenu.cursor + 1
-                    }
-                }
                 Key::Backspace => {
                     submenu.filter.pop();
                     submenu.cursor = 0;
@@ -132,7 +144,7 @@ impl SettingsList {
                     submenu.filter.push_str(text);
                     submenu.cursor = 0;
                 }
-                _ => {}
+                _ => submenu.cursor = move_cursor(submenu.cursor, values.len(), key),
             }
             self.submenu = Some(submenu);
             return ListOutput::None;
@@ -140,14 +152,6 @@ impl SettingsList {
         let count = self.items.len();
         match key {
             _ if key.is_cancel() => ListOutput::Cancel,
-            Key::Up if count > 0 => {
-                self.selected = self.selected.checked_sub(1).unwrap_or(count - 1);
-                ListOutput::None
-            }
-            Key::Down if count > 0 => {
-                self.selected = (self.selected + 1) % count;
-                ListOutput::None
-            }
             Key::Enter if count > 0 => {
                 let item = &self.items[self.selected];
                 if item.custom {
@@ -168,95 +172,13 @@ impl SettingsList {
                 });
                 ListOutput::None
             }
-            _ => ListOutput::None,
+            _ => {
+                self.selected = move_cursor(self.selected, count, key);
+                ListOutput::None
+            }
         }
-    }
-
-    pub fn render(&self, width: usize) -> Vec<String> {
-        let mut lines = Vec::new();
-        if let Some(submenu) = &self.submenu {
-            let item = &self.items[submenu.item];
-            lines.push(style::bold(&item.label));
-            lines.push(style::dim(&item.description));
-            lines.push(format!("Search: {}", submenu.filter));
-            let values = self.filtered(submenu);
-            let start = submenu.cursor.saturating_sub(VISIBLE - 1);
-            for (index, value) in values.iter().enumerate().skip(start).take(VISIBLE) {
-                let mark = if *value == item.current { " ✓" } else { "" };
-                let label = format!("{}{mark}", value_label(value));
-                lines.push(if index == submenu.cursor {
-                    ThemeColor::Accent.paint(&format!("→ {label}"))
-                } else {
-                    format!("  {label}")
-                });
-            }
-            if values.is_empty() {
-                lines.push(style::dim("  No match"));
-            }
-            lines.push(style::dim("Type to search · Enter select · Esc back"));
-        } else {
-            let label_width = self
-                .items
-                .iter()
-                .map(|item| style::visible_width(&item.label))
-                .max()
-                .unwrap_or(0);
-            let start = self.selected.saturating_sub(VISIBLE - 1);
-            for (index, item) in self.items.iter().enumerate().skip(start).take(VISIBLE) {
-                let pad = " ".repeat(label_width - style::visible_width(&item.label));
-                let text = format!("{}{pad}  {}", item.label, item.current);
-                lines.push(if index == self.selected {
-                    ThemeColor::Accent.paint(&format!("→ {text}"))
-                } else {
-                    format!("  {text}")
-                });
-            }
-            if let Some(item) = self.items.get(self.selected) {
-                lines.push(style::dim(&item.description));
-            }
-            lines.push(style::dim("↑↓ move · Enter change · Esc close"));
-        }
-        lines
-            .into_iter()
-            .map(|line| truncate(&line, width))
-            .collect()
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn item(id: &str, values: &[&str]) -> SettingItem {
-        SettingItem {
-            id: id.into(),
-            label: id.into(),
-            values: values.iter().map(|v| v.to_string()).collect(),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn submenu_filters_and_picks() {
-        let mut list =
-            SettingsList::new(vec![item("a", &["one", "two", "three"]), item("go", &[])]);
-        assert_eq!(list.handle_key(&Key::Enter), ListOutput::None);
-        assert_eq!(list.handle_key(&Key::Text("th".into())), ListOutput::None);
-        assert!(list.render(40).iter().any(|line| line.contains("three")));
-        assert_eq!(
-            list.handle_key(&Key::Enter),
-            ListOutput::Change("a".into(), "three".into())
-        );
-        assert_eq!(list.handle_key(&Key::Down), ListOutput::None);
-        assert_eq!(
-            list.handle_key(&Key::Enter),
-            ListOutput::Change("go".into(), "yes".into())
-        );
-        assert_eq!(list.handle_key(&Key::Escape), ListOutput::Cancel);
-        list.replace(vec![item("x", &[])], "missing");
-        assert_eq!(
-            list.handle_key(&Key::Enter),
-            ListOutput::Change("x".into(), "yes".into())
-        );
-    }
-}
+mod tests;

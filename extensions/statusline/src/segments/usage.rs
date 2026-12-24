@@ -1,18 +1,17 @@
 //! The `usage` and `usageReset` segments: subscription limits of the current model's provider
-//! from `usage.get`. A process-wide cache holds them; [`start`] refreshes it in the background.
+//! from `usage.get`. A process-wide cache holds them; the watcher refreshes it in the background.
 
 mod format;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use pi_ext_sdk::{Host, ProviderUsage, code};
-use serde_json::Value;
 
 pub use format::{format_duration, format_percent, format_usage, parse_utc_ms, role, short_label};
 
+use crate::footer::Footer;
 use crate::themes::Role;
 
 const PROVIDERS: &[&str] = &[
@@ -25,15 +24,12 @@ const PROVIDERS: &[&str] = &[
 const TICK: Duration = Duration::from_secs(2);
 const REFRESH: Duration = Duration::from_secs(90);
 const AFTER_RUN: Duration = Duration::from_secs(5);
-/// The footer renders at least every 30 seconds, so a configured segment asks more often.
-const WANTED_FOR: Duration = Duration::from_secs(120);
 
 #[derive(Default)]
 struct Cache {
     usage: HashMap<String, ProviderUsage>,
-    attempts: HashMap<String, Instant>,
-    wanted: Option<(String, Instant)>,
-    run_ended: bool,
+    attempts: HashMap<&'static str, Instant>,
+    run_ended: Option<&'static str>,
 }
 
 fn cache() -> MutexGuard<'static, Cache> {
@@ -52,13 +48,8 @@ pub fn usage_provider(model_provider: &str) -> Option<&'static str> {
         .find(|name| *name == model_provider)
 }
 
-/// The cached usage of a model provider. Marks the provider as wanted, so the refresh task
-/// fetches it.
 pub fn lookup(model_provider: &str) -> Option<ProviderUsage> {
-    let provider = usage_provider(model_provider)?;
-    let mut cache = cache();
-    cache.wanted = Some((provider.to_string(), Instant::now()));
-    cache.usage.get(provider).cloned()
+    cache().usage.get(usage_provider(model_provider)?).cloned()
 }
 
 pub fn store(usage: ProviderUsage) {
@@ -82,60 +73,45 @@ fn now_ms() -> i64 {
         .map_or(0, |elapsed| elapsed.as_millis() as i64)
 }
 
-/// Starts the refresh task once per process. It sends nothing until a usage segment asks for a
-/// provider, then fetches it every 90 seconds and after each run; it stops without `usage.get`.
-pub fn start(host: &Host) {
-    static STARTED: AtomicBool = AtomicBool::new(false);
-    if !STARTED.swap(true, Ordering::SeqCst) {
-        tokio::spawn(watch(host.clone()));
-    }
+pub(crate) fn run_ended(provider: Option<&'static str>) {
+    cache().run_ended = provider;
 }
 
-async fn watch(host: Host) {
-    let mut working = false;
+pub(crate) async fn watch(host: Host, footer: Arc<Footer>) {
     loop {
         tokio::time::sleep(TICK).await;
-        let run_state = host.snapshot().and_then(|snapshot| {
-            let footer = snapshot.footer.as_ref()?;
-            footer
-                .get("runState")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        });
-        let now_working = matches!(run_state.as_deref(), Some("working" | "compacting"));
-        if working && !now_working {
-            cache().run_ended = true;
+        if !crate::footer::is_tui(&host) {
+            continue;
         }
-        working = now_working;
-        let Some((provider, refresh)) = due(Instant::now()) else {
+        let Some(provider) = footer.usage_provider() else {
             continue;
         };
-        if !fetch(&host, &provider, refresh).await {
+        let Some(refresh) = cache().due(provider, Instant::now()) else {
+            continue;
+        };
+        if !fetch(&host, provider, refresh).await {
             return;
         }
+        footer.render(&host).await;
     }
 }
 
-/// The provider to fetch now, and whether a finished run asks pi to skip its cache.
-fn due(now: Instant) -> Option<(String, bool)> {
-    let mut cache = cache();
-    let (provider, asked) = cache.wanted.clone()?;
-    if now.duration_since(asked) > WANTED_FOR {
-        return None;
+impl Cache {
+    /// If a refresh is due, should pi bypass its own cache?
+    fn due(&mut self, provider: &'static str, now: Instant) -> Option<bool> {
+        let after_run = self.run_ended == Some(provider);
+        if let Some(previous) = self.attempts.get(provider) {
+            let interval = if after_run { AFTER_RUN } else { REFRESH };
+            if now.duration_since(*previous) < interval {
+                return None;
+            }
+        }
+        if after_run {
+            self.run_ended = None;
+        }
+        self.attempts.insert(provider, now);
+        Some(after_run)
     }
-    let since = cache
-        .attempts
-        .get(&provider)
-        .map(|at| now.duration_since(*at));
-    let run_ended = cache.run_ended;
-    let due = since.is_none_or(|since| since >= REFRESH || (run_ended && since >= AFTER_RUN));
-    if !due {
-        return None;
-    }
-    let refresh = run_ended && since.is_some_and(|since| since >= AFTER_RUN);
-    cache.run_ended = false;
-    cache.attempts.insert(provider.clone(), now);
-    Some((provider, refresh))
 }
 
 /// Fetches `provider` into the cache. `false` when pi has no `usage.get`; other errors keep
@@ -155,6 +131,18 @@ pub async fn fetch(host: &Host, provider: &str, refresh: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_runs_refresh_only_their_provider_after_the_cooldown() {
+        let mut cache = Cache::default();
+        let now = Instant::now();
+        assert_eq!(cache.due("cursor", now), Some(false));
+        cache.run_ended = Some("cursor");
+        assert_eq!(cache.due("xai", now), Some(false));
+        assert_eq!(cache.due("cursor", now), None);
+        assert_eq!(cache.due("cursor", now + AFTER_RUN), Some(true));
+        assert_eq!(cache.due("cursor", now + AFTER_RUN + AFTER_RUN), None);
+    }
 
     #[test]
     fn only_known_providers_have_usage() {

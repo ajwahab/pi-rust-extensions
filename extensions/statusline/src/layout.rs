@@ -4,8 +4,9 @@ use serde_json::{Value, json};
 
 use crate::builtin::BuiltinStatusLine;
 use crate::editor_items::choice;
-use crate::list::SettingItem;
+use crate::list::{ListOutput, SettingItem, SettingsList};
 use crate::segments::{ItemKind, Segment};
+use pi_ext_sdk::Key;
 
 pub fn layout_values(builtin: &BuiltinStatusLine) -> Vec<Vec<Value>> {
     builtin
@@ -50,7 +51,7 @@ pub fn layout_items(lines: &[Vec<Value>]) -> Vec<SettingItem> {
             items.push(choice(
                 &format!("{row}:{index}"),
                 &format!("{}.{} {name}", row + 1, index + 1),
-                "Move within a row, move to another row, or remove this module.",
+                "←→ move · Del remove · Ctrl+S apply",
                 "edit",
                 &["earlier", "later", "previous row", "next row", "remove"],
             ));
@@ -74,6 +75,33 @@ pub fn layout_items(lines: &[Vec<Value>]) -> Vec<SettingItem> {
         items.push(choice(id, label, description, "", &[]));
     }
     items
+}
+
+pub(crate) fn layout_key(
+    list: &mut SettingsList,
+    lines: &mut [Vec<Value>],
+    key: &Key,
+) -> ListOutput {
+    let Some(id) = list.selected_id() else {
+        return list.handle_key(key);
+    };
+    if *key == Key::Ctrl('s') {
+        return ListOutput::Change("apply".into(), String::new());
+    }
+    if let Some((row, index)) = id.split_once(':')
+        && let (Ok(row), Ok(index)) = (row.parse::<usize>(), index.parse::<usize>())
+    {
+        let target = match key {
+            Key::Left if index > 0 => index - 1,
+            Key::Right if index + 1 < lines[row].len() => index + 1,
+            Key::Delete => return ListOutput::Change(id.into(), "remove".into()),
+            _ => return list.handle_key(key),
+        };
+        lines[row].swap(index, target);
+        list.replace(layout_items(lines), &format!("{row}:{target}"));
+        return ListOutput::None;
+    }
+    list.handle_key(key)
 }
 
 pub fn change_layout(lines: &mut Vec<Vec<Value>>, id: &str, selected: &str) {

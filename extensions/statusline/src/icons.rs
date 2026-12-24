@@ -27,6 +27,7 @@ impl Icons {
         use Segment::*;
         match (self, segment) {
             (Icons::None, _) => None,
+            (_, FastMode) => Some("⚡"),
             (Icons::Unicode, Branch) => Some("⎇"),
             (Icons::Unicode, Time) => Some("◷"),
             (Icons::Unicode, _) => None,
@@ -56,7 +57,7 @@ impl Icons {
                 Context | ContextUsed | ContextRemaining | ContextWindow | ContextBar
                 | ContextTokens | ContextHeadroom,
             ) => Some("📊"),
-            (Icons::Emoji, Tokens | TokensIn | TokensOut | TokensUsed) => Some("⚡"),
+            (Icons::Emoji, Tokens | TokensIn | TokensOut | TokensUsed) => Some("🔢"),
             (Icons::Emoji, Usage | UsageReset) => Some("⏳"),
             (Icons::Emoji, Time) => Some("⏱"),
             (Icons::Emoji, Session | SessionId) => Some("💬"),

@@ -56,11 +56,11 @@ pub fn build_items(value: &Value) -> Vec<SettingItem> {
         "codex" => "from-codex",
         source => source,
     };
-    vec![
+    let mut items = vec![
         choice(
             "source",
             "Source",
-            "Appearance edits switch to builtin. Existing command settings are kept.",
+            "Layout edits use builtin.",
             source,
             &[
                 "builtin",
@@ -74,14 +74,53 @@ pub fn build_items(value: &Value) -> Vec<SettingItem> {
         choice(
             "preset",
             "Preset",
-            "Resets layout, shape, theme, icons, and separator overrides.",
+            "Resets layout, shape, palette, icons and separator.",
             field("preset", "minimal"),
             &presets,
         ),
         choice(
+            "fastModeDisplay",
+            "Fast indicator",
+            "Choose when to show Fast Mode.",
+            field("fastModeDisplay", "active"),
+            &["active", "available", "hidden"],
+        ),
+        choice(
+            "context",
+            "Context display",
+            "Replaces all context modules.",
+            context,
+            &[
+                "context",
+                "contextUsed",
+                "contextRemaining",
+                "contextWindow",
+                "contextBar",
+                "contextTokens",
+                "contextHeadroom",
+                "hidden",
+            ],
+        ),
+        SettingItem {
+            id: "segments".into(),
+            label: "Modules / order".into(),
+            current: "edit".into(),
+            description: "Edit rows, then apply to save.".into(),
+            custom: true,
+            ..Default::default()
+        },
+        SettingItem {
+            id: "badges".into(),
+            label: "Badge colors".into(),
+            current: "edit".into(),
+            description: "Set text and fill colors.".into(),
+            custom: true,
+            ..Default::default()
+        },
+        choice(
             "theme",
             "Palette",
-            "Colors for the status line, independent of the harness theme.",
+            "Terminal follows your Pi theme.",
             field("theme", "preset"),
             &themes,
         ),
@@ -104,7 +143,7 @@ pub fn build_items(value: &Value) -> Vec<SettingItem> {
         choice(
             "icons",
             "Icons",
-            "Choose icons supported by your terminal font.",
+            "Nerd icons need a Nerd Font.",
             field("icons", "preset"),
             &["preset", "none", "unicode", "nerd", "emoji"],
         ),
@@ -129,39 +168,9 @@ pub fn build_items(value: &Value) -> Vec<SettingItem> {
             &settings.padding.unwrap_or(0.0).to_string(),
             &["0", "1", "2", "3"],
         ),
-        choice(
-            "context",
-            "Context display",
-            "Replaces context modules. Headroom is context capacity, not subscription quota.",
-            context,
-            &[
-                "context",
-                "contextUsed",
-                "contextRemaining",
-                "contextWindow",
-                "contextBar",
-                "contextTokens",
-                "contextHeadroom",
-                "hidden",
-            ],
-        ),
-        SettingItem {
-            id: "segments".into(),
-            label: "Modules / order".into(),
-            current: "edit".into(),
-            description: "Add, remove, reorder, or move modules between rows. Apply to save."
-                .into(),
-            custom: true,
-            ..Default::default()
-        },
-        SettingItem {
-            id: "badges".into(),
-            label: "Badge colors".into(),
-            current: "edit".into(),
-            description: "Text and background color of each badge. Background shows only in filled shapes. Apply to save."
-                .into(),
-            custom: true,
-            ..Default::default()
-        },
-    ]
+    ];
+    if !matches!(source, "builtin" | "from-codex") {
+        items.retain(|item| item.id != "fastModeDisplay");
+    }
+    items
 }

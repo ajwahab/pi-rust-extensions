@@ -78,6 +78,7 @@ pub fn snapshot() -> StatusSnapshot {
             reasoning: true,
         }),
         thinking: "high".into(),
+        fast_mode: None,
         routed: None,
         subscription: false,
         run_state: RunState::Working,

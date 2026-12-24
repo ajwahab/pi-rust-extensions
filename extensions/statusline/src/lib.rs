@@ -48,6 +48,8 @@ const RENDER_EVENTS: &[&str] = &[
     "tool_execution_start",
     "tool_execution_end",
     "model_select",
+    "thinking_level_select",
+    "session_info_changed",
 ];
 
 /// Events after which the parts of the context change enough to read the breakdown again.
@@ -85,6 +87,9 @@ pub fn extension(home: PathBuf) -> Extension {
             let footer = footer.clone();
             async move {
                 footer.observe(&ev);
+                if ev.name() == "agent_end" {
+                    segments::usage::run_ended(footer.usage_provider());
+                }
                 let breakdown = BREAKDOWN_EVENTS.contains(&ev.name());
                 if ev.name() == "session_start" {
                     colors::load_theme(ev.host()).await;
@@ -116,7 +121,7 @@ pub fn extension(home: PathBuf) -> Extension {
             footer.find_project(&host).await;
             colors::load_theme(&host).await;
             footer.reload(&host).await;
-            segments::usage::start(&host);
+            tokio::spawn(segments::usage::watch(host.clone(), footer.clone()));
             tokio::spawn(ticker(footer, host));
             Ok(())
         }

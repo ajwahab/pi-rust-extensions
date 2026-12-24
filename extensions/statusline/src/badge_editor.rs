@@ -89,16 +89,18 @@ impl BadgeEditor {
     fn badge_items(&self) -> Vec<SettingItem> {
         let mut items: Vec<SettingItem> = (0..self.badges.len())
             .map(|badge| {
-                let mut current = format!(
-                    "text {} · background {}",
-                    self.color(badge, "foreground"),
-                    self.color(badge, "background")
-                );
+                let text = self.color(badge, "foreground");
+                let fill = self.color(badge, "background");
+                let mut current = match (text.as_str(), fill.as_str()) {
+                    (INHERIT, INHERIT) => "inherit".into(),
+                    (INHERIT, _) => format!("bg {fill}"),
+                    (_, INHERIT) => format!("fg {text}"),
+                    _ => format!("{text} / {fill}"),
+                };
                 if let Some(legacy) = self.entry(badge)["color"].as_str() {
                     current.push_str(&format!(" · legacy color {legacy}"));
                 }
-                let description =
-                    "Colors this badge only; the same module elsewhere keeps its own colors.";
+                let description = "Edit this badge only.";
                 choice(
                     &format!("badge:{badge}"),
                     &self.name(badge),
@@ -276,9 +278,7 @@ impl BadgeEditor {
             lines.push(self.name(*badge));
             lines.extend(menu.render(width));
         } else {
-            lines.push(style::dim(
-                "Pick a badge. Background shows only in filled shapes.",
-            ));
+            lines.push(style::dim("Text (fg) / background (bg)"));
             lines.extend(self.list.render(width));
         }
         lines

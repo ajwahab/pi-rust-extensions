@@ -18,10 +18,8 @@ pub const SWATCHES: [&str; 10] = [
     "#ffffff", "#000000",
 ];
 pub const KEYS: [&str; 2] = ["foreground", "background"];
-pub const TEXT_HELP: &str = "Text color of this badge. Plain, brackets and dot shapes show only \
-    this color; filled shapes draw the text on the background.";
-pub const BACKGROUND_HELP: &str = "Fill of this badge. Only filled shapes (block, rounded, \
-    powerline, slanted) show it; plain, brackets and dot ignore it.";
+pub const TEXT_HELP: &str = "Text color for all shapes.";
+pub const BACKGROUND_HELP: &str = "Only filled shapes show this.";
 
 /// `#rrggbb` in lowercase, or `None` for any other text.
 pub fn custom_hex(input: &str) -> Option<String> {

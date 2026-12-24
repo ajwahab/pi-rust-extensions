@@ -89,6 +89,86 @@ fn module_editor_applies_changes_only_when_requested() {
 }
 
 #[test]
+fn fast_indicator_previews_before_saving() {
+    let (mut editor, saved) = recording_editor(Some(json!({"type":"builtin"})));
+    editor.select_item("fastModeDisplay");
+    editor.handle_input("\r");
+    editor.handle_input("available");
+    assert_eq!(editor.preview_value()["fastModeDisplay"], "available");
+    assert!(saved.lock().unwrap().is_empty());
+    editor.handle_input("\r");
+    assert_eq!(
+        saved.lock().unwrap()[0],
+        json!({"type":"builtin","fastModeDisplay":"available"})
+    );
+}
+
+#[test]
+fn changing_the_fast_indicator_preserves_the_inherited_source() {
+    let (editor, saved) = recording_editor(None);
+    let mut editor = editor.with_badge_defaults(json!({"type":"codex"}));
+    editor.select_item("fastModeDisplay");
+    editor.handle_input("\r");
+    editor.handle_input("hidden");
+    assert_eq!(
+        editor.preview_value(),
+        json!({"type":"codex", "fastModeDisplay":"hidden"})
+    );
+    editor.handle_input("\r");
+    assert_eq!(
+        saved.lock().unwrap()[0],
+        json!({"fastModeDisplay":"hidden"})
+    );
+}
+
+#[test]
+fn project_layout_shortcuts_move_the_selected_module_and_preserve_custom_keys() {
+    let badge = json!({"segment": "model", "icon":"M", "extra":true});
+    let level = json!({"segment":"thinking"});
+    let bar = json!({"segment":"contextBar"});
+    let inherited = json!({"theme":"forest","segments":[badge,level,bar]});
+    let (editor, saved) = recording_editor(None);
+    let mut editor = editor.with_badge_defaults(inherited);
+    assert_eq!(editor.preview_value()["theme"], "forest");
+    editor.select_item("segments");
+    for key in ["\r", "\x1b[C", "\x1b[C"] {
+        editor.handle_input(key);
+    }
+    assert_eq!(
+        editor.preview_value()["segments"],
+        json!([[level, bar, badge]])
+    );
+    editor.handle_input("\x1b[3~");
+    assert_eq!(editor.preview_value()["segments"], json!([[level, bar]]));
+    assert!(saved.lock().unwrap().is_empty());
+    editor.handle_input("\x1b");
+    assert_eq!(editor.preview_value()["segments"][0], badge);
+    for key in ["\r", "\x1b[C", "\x13"] {
+        editor.handle_input(key);
+    }
+    assert_eq!(
+        saved.lock().unwrap()[0],
+        json!({"type":"builtin","segments":[[level,badge,bar]]})
+    );
+}
+
+#[test]
+fn project_context_edits_use_the_inherited_layout_and_presets_can_reset_it() {
+    let inherited = json!({"segments":["modelWithReasoning","contextUsed",{"text":"keep","extra":true}],"theme":"ocean"});
+    let (editor, saved) = recording_editor(None);
+    let mut editor = editor.with_badge_defaults(inherited);
+    editor.apply_change("context", "contextRemaining");
+    assert_eq!(
+        saved.lock().unwrap()[0],
+        json!({"type":"builtin","segments":[["modelWithReasoning","contextRemaining",{"text":"keep","extra":true}]]})
+    );
+    editor.apply_change("preset", "full");
+    let preview = editor.preview_value();
+    assert!(preview["segments"].is_null() && preview["theme"].is_null());
+    assert_eq!(preview["preset"], "full");
+}
+
+#[test]
 fn rejected_save_keeps_original_settings_and_reports_error() {
     let original = json!({"preset": "minimal"});
     let save = Box::new(|_| Err("read only".to_string()));

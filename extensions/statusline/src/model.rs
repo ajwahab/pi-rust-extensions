@@ -3,7 +3,16 @@
 use std::path::{Path, PathBuf};
 
 use pi_ext_sdk::Snapshot;
-use serde_json::{Value, json};
+use serde_json::Value;
+
+mod payload;
+pub use payload::status_payload;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct FastMode {
+    pub active: bool,
+    pub available: bool,
+}
 
 /// Whether the agent works, compacts, waits for the user, or finished.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -82,8 +91,9 @@ pub struct StatusSnapshot {
     pub context_window: Option<u64>,
     pub auto_compact: bool,
     pub model: Option<StatusModel>,
-    /// `off`, `minimal`, `low`, `medium`, `high`, or `xhigh`.
     pub thinking: String,
+    /// Absent on hosts that do not report Fast Mode.
+    pub fast_mode: Option<FastMode>,
     pub routed: Option<(String, Option<String>)>,
     pub subscription: bool,
     pub run_state: RunState,
@@ -114,14 +124,27 @@ fn u64_at(value: &Value, key: &str) -> Option<u64> {
 
 impl StatusSnapshot {
     pub fn from_ctx(ctx: &Snapshot, extras: &Extras) -> Self {
-        let footer = ctx.footer.clone().unwrap_or(Value::Null);
-        let stats = footer.get("sessionStats").cloned().unwrap_or(Value::Null);
+        let footer = ctx.footer.as_ref().unwrap_or(&Value::Null);
+        let stats = &footer["sessionStats"];
+        let fast_mode = stats["fastModeAvailable"]
+            .as_bool()
+            .map(|available| FastMode {
+                active: available && stats["fastMode"] == true,
+                available,
+            });
+        let route = &stats["routedModel"];
+        let routed = route["id"].as_str().map(|id| {
+            (
+                id.to_owned(),
+                route["thinkingLevel"].as_str().map(str::to_owned),
+            )
+        });
         let f64_at = |key: &str| stats.get(key).and_then(Value::as_f64);
         let totals = UsageTotals {
-            input: u64_at(&stats, "input").unwrap_or(0),
-            output: u64_at(&stats, "output").unwrap_or(0),
-            cache_read: u64_at(&stats, "cacheRead").unwrap_or(0),
-            cache_write: u64_at(&stats, "cacheWrite").unwrap_or(0),
+            input: u64_at(stats, "input").unwrap_or(0),
+            output: u64_at(stats, "output").unwrap_or(0),
+            cache_read: u64_at(stats, "cacheRead").unwrap_or(0),
+            cache_write: u64_at(stats, "cacheWrite").unwrap_or(0),
             cost: f64_at("cost").unwrap_or(0.0),
         };
         let model = ctx.model.as_ref().map(|model| StatusModel {
@@ -130,25 +153,22 @@ impl StatusSnapshot {
             name: model.name.clone().unwrap_or_else(|| model.id.clone()),
             reasoning: model.reasoning.unwrap_or(false),
         });
-        let usage = ctx.context_usage.clone().unwrap_or(Value::Null);
-        let context_window = ctx
-            .model
-            .as_ref()
-            .and_then(|model| model.context_window)
-            .or_else(|| u64_at(&stats, "contextWindow"))
-            .or_else(|| u64_at(&usage, "contextWindow"))
+        let usage = ctx.context_usage.as_ref().unwrap_or(&Value::Null);
+        let context_window = u64_at(stats, "contextWindow")
+            .or_else(|| ctx.model.as_ref().and_then(|model| model.context_window))
+            .or_else(|| u64_at(usage, "contextWindow"))
             .filter(|window| *window > 0);
         let context = if usage.is_object() {
             Some(ContextUsage {
-                tokens: u64_at(&usage, "tokens"),
-                context_window: u64_at(&usage, "contextWindow")
+                tokens: u64_at(usage, "tokens"),
+                context_window: u64_at(usage, "contextWindow")
                     .or(context_window)
                     .unwrap_or(0),
                 percent: usage.get("percent").and_then(Value::as_f64),
             })
         } else if stats.is_object() {
             Some(ContextUsage {
-                tokens: u64_at(&stats, "contextTokens"),
+                tokens: u64_at(stats, "contextTokens"),
                 context_window: context_window.unwrap_or(0),
                 percent: f64_at("contextPercent"),
             })
@@ -172,14 +192,20 @@ impl StatusSnapshot {
             session_name: ctx.session_name.clone(),
             session_file: ctx.session_file.as_ref().map(PathBuf::from),
             totals,
-            cache_hit_rate: extras.cache_hit_rate,
+            cache_hit_rate: stats
+                .get("cacheHitRate")
+                .map(Value::as_f64)
+                .unwrap_or(extras.cache_hit_rate),
             context: context.filter(|c| c.tokens.is_some() || c.percent.is_some()),
             context_window,
-            auto_compact: extras.auto_compact,
+            auto_compact: stats["autoCompact"]
+                .as_bool()
+                .unwrap_or(extras.auto_compact),
             model,
             thinking: ctx.thinking_level.clone().unwrap_or_else(|| "off".into()),
-            routed: None,
-            subscription: false,
+            fast_mode,
+            routed,
+            subscription: stats["subscription"] == true,
             run_state: if extras.compacting {
                 RunState::Compacting
             } else {
@@ -231,55 +257,4 @@ pub fn format_cwd(cwd: &Path, home: Option<&Path>) -> String {
         Ok(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
         Err(_) => cwd.display().to_string(),
     }
-}
-
-/// The JSON a `command` status line reads on stdin. Field names follow Claude Code's status
-/// line input where pi has the same data, so existing scripts keep working.
-pub fn status_payload(snapshot: &StatusSnapshot) -> Value {
-    let cwd = snapshot.cwd.display().to_string();
-    let percent = snapshot.context_percent();
-    let model = snapshot.model.as_ref().map(|model| {
-        json!({ "id": model.id, "display_name": model.name, "provider": model.provider, "reasoning": model.reasoning })
-    });
-    let thinking = snapshot
-        .model
-        .as_ref()
-        .is_some_and(|model| model.reasoning)
-        .then(|| json!({ "enabled": snapshot.thinking != "off", "level": snapshot.thinking }));
-    let routed = snapshot
-        .routed
-        .as_ref()
-        .map(|(id, level)| json!({ "id": id, "thinking_level": level }));
-    let totals = &snapshot.totals;
-    json!({
-        "hook_event_name": "Status",
-        "session_id": snapshot.session_id,
-        "session_name": snapshot.session_name,
-        "transcript_path": snapshot.session_file.as_ref().map(|path| path.display().to_string()),
-        "cwd": cwd,
-        "workspace": { "current_dir": cwd, "project_dir": cwd },
-        "git": { "branch": snapshot.branch, "project": snapshot.project },
-        "run_state": snapshot.run_state.as_str(),
-        "model": model,
-        "routed_model": routed,
-        "thinking": thinking,
-        "version": snapshot.version,
-        "cost": { "total_cost_usd": totals.cost, "subscription": snapshot.subscription },
-        "tokens": {
-            "input": totals.input,
-            "output": totals.output,
-            "cache_read": totals.cache_read,
-            "cache_write": totals.cache_write,
-            "cache_hit_percentage": snapshot.cache_hit_rate,
-        },
-        "context_window": {
-            "total_input_tokens": snapshot.context.as_ref().and_then(|usage| usage.tokens),
-            "total_output_tokens": totals.output,
-            "context_window_size": snapshot.context_window,
-            "used_percentage": percent,
-            "remaining_percentage": percent.map(|percent| (100.0 - percent).max(0.0)),
-            "remaining_tokens": snapshot.context_headroom(),
-            "auto_compact": snapshot.auto_compact,
-        },
-    })
 }

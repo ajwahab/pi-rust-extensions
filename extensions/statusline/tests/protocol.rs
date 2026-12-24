@@ -79,6 +79,15 @@ async fn pump(host: &mut TestHost, seen: &mut Seen, event_id: u64, done: impl Fn
                 )
                 .await
             }
+            Some("usage.get") => {
+                assert_eq!(message["params"]["provider"], "openai-codex");
+                host.answer(
+                    &id,
+                    json!({"providers":[{"provider":"openai-codex",
+                    "windows":[{"label":"Weekly","usedPercent":36.0,"windowMinutes":10080}]}]}),
+                )
+                .await;
+            }
             Some("ui.setFooter") => {
                 let lines = message["params"]["lines"].as_array().unwrap();
                 seen.footers.push(
@@ -222,46 +231,8 @@ async fn the_footer_follows_the_snapshot_mode_over_the_load_time_mode() {
     host.finish().await.unwrap();
 }
 
-#[tokio::test]
-async fn footer_data_changes_render_the_new_run_state() {
-    let dirs = Dirs::new("settle");
-    let config = json!({"chip": "plain", "icons": "none", "segments": ["runState"]});
-    dirs.write(&dirs.agent().join("ext/statusline.json"), config);
-    let mut host = TestHost::start(extension(PathBuf::from("/nonexistent-home")));
-    let init = host
-        .initialize_in(dirs.cwd().to_str().unwrap(), dirs.agent().to_str().unwrap())
-        .await;
-    assert!(
-        init["events"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("footer_changed")),
-        "{init}"
-    );
-    let event = json!({ "name": "session_start", "event": { "type": "session_start" }, "ctx": ctx(&dirs.cwd(), false) });
-    host.request(1, "event", event).await;
-    let mut seen = Seen::default();
-    pump(&mut host, &mut seen, 1, |seen| {
-        seen.responded && !seen.footers.is_empty()
-    })
-    .await;
-    assert!(
-        strip(&seen.footers.last().unwrap()[0]).contains("working"),
-        "{seen:?}"
-    );
-
-    let footer = json!({ "gitBranch": "main", "runState": "done" });
-    host.notify("footer.changed", json!({ "footer": footer }))
-        .await;
-    let count = seen.footers.len();
-    pump(&mut host, &mut seen, 1, |seen| seen.footers.len() > count).await;
-    let line = strip(&seen.footers.last().unwrap()[0]);
-    assert!(
-        !line.contains("working") && line.contains("done"),
-        "{line:?}"
-    );
-    host.finish().await.unwrap();
-}
+#[path = "protocol/live.rs"]
+mod live;
 
 /// Only a layout that shows `contextBar` asks pi for the context breakdown.
 #[tokio::test]

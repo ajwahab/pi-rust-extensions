@@ -117,7 +117,7 @@ pub fn char_width(c: char) -> usize {
         return 0;
     }
     let wide = matches!(cp,
-        0x1100..=0x115f | 0x2e80..=0x303e | 0x3041..=0xa4cf | 0xac00..=0xd7a3
+        0x1100..=0x115f | 0x26a1 | 0x2e80..=0x303e | 0x3041..=0xa4cf | 0xac00..=0xd7a3
         | 0xf900..=0xfaff | 0xfe30..=0xfe4f | 0xff00..=0xff60 | 0xffe0..=0xffe6
         | 0x1f300..=0x1f64f | 0x1f680..=0x1f6ff | 0x1f900..=0x1f9ff | 0x20000..=0x3fffd);
     if wide { 2 } else { 1 }
@@ -187,6 +187,7 @@ mod tests {
         assert_eq!(visible_width(&line), 9);
         assert_eq!(strip(&line), "todo done");
         assert_eq!(visible_width("日本"), 4);
+        assert_eq!(visible_width("⚡ FAST"), 7);
         assert_eq!(visible_width("\x1b]8;;http://x\x07link\x1b]8;;\x07"), 4);
     }
 

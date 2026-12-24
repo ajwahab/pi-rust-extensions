@@ -136,6 +136,10 @@ impl Footer {
         let mut state = self.lock();
         state.ctx = Some((*ev.snapshot()).clone());
         match ev.name() {
+            "session_start" => {
+                state.extras.compacting = false;
+                state.extras.cache_hit_rate = None;
+            }
             "session_before_compact" => state.extras.compacting = true,
             "session_compact" => state.extras.compacting = false,
             "message_end" => {
@@ -172,6 +176,10 @@ impl Footer {
     /// New footer data from `footer.changed`, for example the run state after a run settles.
     pub fn observe_footer(&self, footer: Value) {
         if let Some(ctx) = self.lock().ctx.as_mut() {
+            // The event snapshot predates the updated context totals in this notification.
+            if footer["sessionStats"].get("contextTokens").is_some() {
+                ctx.context_usage = None;
+            }
             ctx.footer = Some(footer);
         }
     }
@@ -209,6 +217,19 @@ impl Footer {
 
     pub fn forget_sent(&self) {
         self.lock().sent = None;
+    }
+
+    pub(crate) fn usage_provider(&self) -> Option<&'static str> {
+        let state = self.lock();
+        let config = state.preview.as_ref().unwrap_or(&state.config);
+        let StatusLineConfig::Builtin(line) = config.as_ref()? else {
+            return None;
+        };
+        if !line.shows(Segment::Usage) && !line.shows(Segment::UsageReset) {
+            return None;
+        }
+        let ctx = state.ctx.as_ref()?;
+        crate::segments::usage::usage_provider(&ctx.model.as_ref()?.provider)
     }
 
     pub fn has_refresh(&self) -> Option<std::time::Duration> {
@@ -319,7 +340,7 @@ impl Footer {
 
 /// pi loads extensions before it binds the UI, so `initialize` reports the load-time mode;
 /// the ctx snapshot has the current one.
-fn is_tui(host: &Host) -> bool {
+pub(crate) fn is_tui(host: &Host) -> bool {
     match host.snapshot() {
         Some(snapshot) if snapshot.mode.is_some() => {
             snapshot.mode.as_deref() == Some("tui") && snapshot.has_ui
