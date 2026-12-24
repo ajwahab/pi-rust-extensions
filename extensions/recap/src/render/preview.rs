@@ -5,6 +5,8 @@ use pi_ext_sdk::style::{truncate, visible_width};
 use crate::recap::{DONE, NEEDS_YOU, REPORT, RUNNING, Recap, SINCE, Source};
 
 const LINE_WIDTH: usize = 80;
+/// Room for the goal and where it stands, which a recap leads with.
+const HEADLINE_WIDTH: usize = 240;
 
 pub(super) struct Preview<'a> {
     pub headline: String,
@@ -73,10 +75,11 @@ impl<'a> Preview<'a> {
     ) -> Self {
         more |= items.len() > limit;
         items.truncate(limit);
-        for text in std::iter::once(&mut headline).chain(items.iter_mut().map(|(_, s)| s)) {
-            if visible_width(text) > LINE_WIDTH {
+        let texts = items.iter_mut().map(|(_, s)| (s, LINE_WIDTH));
+        for (text, width) in std::iter::once((&mut headline, HEADLINE_WIDTH)).chain(texts) {
+            if visible_width(text) > width {
                 more = true;
-                *text = excerpt(text);
+                *text = excerpt(text, width);
             }
         }
         Self {
@@ -87,18 +90,18 @@ impl<'a> Preview<'a> {
     }
 }
 
-fn excerpt(text: &str) -> String {
-    let short = truncate(text, LINE_WIDTH);
+fn excerpt(text: &str, width: usize) -> String {
+    let short = truncate(text, width);
     if let Some((sentence, _)) = short.rsplit_once(". ") {
         return format!("{sentence}.");
     }
     if let Some((clause, _)) = short.rsplit_once(", ")
-        && visible_width(clause) >= LINE_WIDTH / 2
+        && visible_width(clause) >= width / 2
     {
         return format!("{clause}…");
     }
     match short.rsplit_once(' ') {
-        Some((prefix, _)) if visible_width(prefix) >= LINE_WIDTH / 2 => format!("{prefix}…"),
+        Some((prefix, _)) if visible_width(prefix) >= width / 2 => format!("{prefix}…"),
         _ => short,
     }
 }
