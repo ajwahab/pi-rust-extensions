@@ -1,6 +1,8 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use pi_ext_sdk::{Error, Result, bail};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use crate::disk;
 
@@ -41,15 +43,69 @@ impl Default for Config {
 }
 
 impl Config {
+    pub fn path(dir: &Path) -> PathBuf {
+        dir.join("ext/todo-tree.json")
+    }
+
     pub fn load(dir: &Path) -> Self {
-        let mut cfg: Self = disk::read(&dir.join("ext/todo-tree.json"))
+        disk::read::<Self>(&Self::path(dir))
             .unwrap_or_else(|e| {
                 pi_ext_sdk::warn!("Ignoring unreadable Todo Tree settings: {}", e.message());
                 None
             })
-            .unwrap_or_default();
-        cfg.max_lines = cfg.max_lines.clamp(3, 20);
-        cfg.stale_percent = cfg.stale_percent.clamp(1, 100);
-        cfg
+            .unwrap_or_default()
+            .clamped()
+    }
+
+    fn clamped(mut self) -> Self {
+        self.max_lines = self.max_lines.clamp(3, 20);
+        self.stale_percent = self.stale_percent.clamp(1, 100);
+        self
+    }
+
+    fn fields(&self) -> serde_json::Map<String, Value> {
+        match serde_json::to_value(self) {
+            Ok(Value::Object(fields)) => fields,
+            _ => unreachable!("Config serializes to an object"),
+        }
+    }
+
+    /// One `key: value` line per setting, keyed as in the settings file.
+    pub fn summary(&self) -> String {
+        self.fields()
+            .into_iter()
+            .map(|(key, value)| match value {
+                Value::Bool(on) => format!("{key}: {}", if on { "on" } else { "off" }),
+                Value::String(text) => format!("{key}: {text}"),
+                other => format!("{key}: {other}"),
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// The settings with `key` changed to `value`, within the same limits as the file.
+    pub fn set(&self, key: &str, value: &str) -> Result<Self> {
+        let mut fields = self.fields();
+        let parsed = match fields.get(key) {
+            None => bail!(
+                "Unknown setting {key}. Use one of: {}",
+                fields.keys().cloned().collect::<Vec<_>>().join(", ")
+            ),
+            Some(Value::Bool(_)) => match value {
+                "on" | "true" => json!(true),
+                "off" | "false" => json!(false),
+                _ => bail!("Use on or off for {key}"),
+            },
+            Some(Value::Number(_)) => json!(
+                value
+                    .parse::<u8>()
+                    .map_err(|_| Error::msg(format!("Use a number for {key}")))?
+            ),
+            Some(_) => json!(value),
+        };
+        fields.insert(key.to_owned(), parsed);
+        serde_json::from_value::<Self>(Value::Object(fields))
+            .map(Self::clamped)
+            .map_err(|_| Error::msg(format!("{value} is not a value for {key}")))
     }
 }

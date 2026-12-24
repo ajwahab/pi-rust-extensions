@@ -63,6 +63,8 @@ The child sees #2 and #3 and how many more levels it can add, can add children a
 
 Open `/todo-tree settings`. Settings save to `<agentDir>/ext/todo-tree.json` (normally `~/.pi/agent/ext/todo-tree.json`).
 
+Without the terminal UI, as in Paseo, `/todo-tree settings` lists the current values and `/todo-tree settings guide on` changes one. Other running agents pick up a change at their next prompt.
+
 | Key | Default | Effect |
 | --- | --- | --- |
 | `widget` | `true` | Show the widget in the main TUI |
