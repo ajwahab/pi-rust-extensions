@@ -202,12 +202,12 @@ impl Registry {
             ("shortcuts", json!(shortcuts)),
             ("flags", json!(self.flags)),
             ("events", json!(self.event_names())),
-            ("providers", json!(providers)),
+            ("providers", Value::Array(providers)),
             ("virtualModels", json!(models)),
-            ("autocomplete", json!(autocomplete)),
+            ("autocomplete", Value::Array(autocomplete)),
             ("messageRenderers", json!(keys(&self.message_renderers))),
             ("entryRenderers", json!(keys(&self.entry_renderers))),
-            ("toolRenderers", json!(self.tool_renderers())),
+            ("toolRenderers", Value::Array(self.tool_renderers())),
         ];
         for (key, value) in fields {
             if value.as_array().is_some_and(|items| !items.is_empty()) {

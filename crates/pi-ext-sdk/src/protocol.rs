@@ -1,4 +1,6 @@
-use serde_json::{Map, Value, json};
+#[cfg(test)]
+use serde_json::json;
+use serde_json::{Map, Value};
 
 use crate::error::{Error, code};
 
@@ -52,20 +54,53 @@ fn invalid(id: Value, message: &str) -> (Value, Error) {
     (id, Error::new(code::INVALID_REQUEST, message))
 }
 
-pub(crate) fn request(id: u64, method: &str, params: Value) -> String {
-    json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }).to_string()
+#[derive(serde::Serialize)]
+struct Message<'a> {
+    jsonrpc: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<&'a Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    method: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    params: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    result: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<Value>,
 }
 
-pub(crate) fn notification(method: &str, params: Value) -> String {
-    json!({ "jsonrpc": "2.0", "method": method, "params": params }).to_string()
+impl Message<'_> {
+    fn encode(self) -> String {
+        serde_json::to_string(&self).expect("JSON-RPC message contains only JSON values")
+    }
+}
+
+pub(crate) fn call(id: Option<u64>, method: &str, params: Value) -> String {
+    Message {
+        jsonrpc: "2.0",
+        id: id.map(Value::from).as_ref(),
+        method: Some(method),
+        params: Some(params),
+        result: None,
+        error: None,
+    }
+    .encode()
 }
 
 pub(crate) fn response(id: &Value, result: Result<Value, Error>) -> String {
-    match result {
-        Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-        Err(err) => json!({ "jsonrpc": "2.0", "id": id, "error": err.to_json() }),
+    let (result, error) = match result {
+        Ok(value) => (Some(value), None),
+        Err(err) => (None, Some(err.to_json())),
+    };
+    Message {
+        jsonrpc: "2.0",
+        id: Some(id),
+        method: None,
+        params: None,
+        result,
+        error,
     }
-    .to_string()
+    .encode()
 }
 
 /// Key used to match ids of either JSON type (`1` and `"1"` stay distinct).
@@ -76,6 +111,37 @@ pub(crate) fn id_key(id: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn calls_distinguish_notifications_and_null_params() {
+        assert_eq!(
+            call(None, "events.message", Value::Null),
+            r#"{"jsonrpc":"2.0","method":"events.message","params":null}"#
+        );
+        assert_eq!(
+            call(Some(7), "session.appendEntry", json!({"data": ["a", null]})),
+            r#"{"jsonrpc":"2.0","id":7,"method":"session.appendEntry","params":{"data":["a",null]}}"#
+        );
+    }
+
+    #[test]
+    fn responses_preserve_ids_and_payloads() {
+        let id = json!("1");
+        let result = json!({"tasks": [{"subject": "a\n\"b\"", "metadata": null}]});
+        assert_eq!(
+            response(&id, Ok(result)),
+            r#"{"jsonrpc":"2.0","id":"1","result":{"tasks":[{"subject":"a\n\"b\"","metadata":null}]}}"#
+        );
+        assert_eq!(
+            response(&json!(2), Ok(Value::Null)),
+            r#"{"jsonrpc":"2.0","id":2,"result":null}"#
+        );
+        let error = Error::invalid_params("bad task").with_data(json!({"id": 3}));
+        assert_eq!(
+            response(&Value::Null, Err(error)),
+            r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32602,"message":"bad task","data":{"id":3}}}"#
+        );
+    }
 
     #[test]
     fn classifies_messages() {
