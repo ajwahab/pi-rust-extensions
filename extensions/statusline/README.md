@@ -1,6 +1,6 @@
 # statusline
 
-Created 2026-10-30. Last updated 2026-11-04.
+Created 2026-10-30. Last updated 2026-12-24.
 
 A footer status line for pi-rust. It replaces the built-in `statusLine` setting and renders with `ui.setFooter` from the ctx snapshot, the footer data (`sessionStats`, `runState`, `gitBranch`), and events. It renders again when the footer width changes.
 
@@ -15,9 +15,36 @@ A footer status line for pi-rust. It replaces the built-in `statusLine` setting 
 - `/statusline`: choose global or project scope, then edit the source, appearance, or layout. Project scope requires a trusted project. Appearance choices save at once; **Modules / order** and **Badge colors** save when you apply them. While the editor is open, pi's footer shows the edited status line and the value under the cursor of an open list. Esc on a list shows the saved value again, and closing the editor shows the saved status line.
 - `/statusline <preset | command | from-claude | from-cursor | from-codex | off>`: switches directly.
 
+Use Home and End to jump to the first and last items, or Page Up and Page Down to move ten items. Type to filter a list of choices. In **Modules / order**, use ← and → to move a module, Delete to remove it, or Enter to move it between rows. Ctrl+S applies the layout. Esc discards the draft.
+
+## Model and speed
+
+The `thinking` and `modelWithReasoning` modules update on Shift+Tab and `/thinking`. A routed model can show both levels, for example `router high → physical low`. The `cost` module marks subscription providers with `(sub)`.
+
+Use `/fast` to change speed. In builtin and imported Codex layouts, **Fast indicator** controls only the display:
+
+| Choice | `fastModeDisplay` | Result |
+| --- | --- | --- |
+| When on | `active` (default) | Show **⚡ FAST** while Fast Mode is active, or **FAST** without icons. |
+| When supported | `available` | Also show **Fast off** on supported models using normal speed. |
+| Hidden | `hidden` | Omit the indicator. |
+
+The indicator follows the first `model` or `modelWithReasoning` module and its adjacent thinking level. Add a `fastMode` module to place it elsewhere or give it a custom color. For example:
+
+```json
+{
+  "fastModeDisplay": "available",
+  "segments": ["modelWithReasoning", "fastMode", "fill", "contextBar"]
+}
+```
+
+Pi v0.13.8 and earlier do not report Fast Mode to extensions. On these hosts the indicator stays hidden. Use `/fast status` to check speed. Command scripts receive `fast_mode` as `{ "active": true, "available": true }` with the current booleans, or `null` when Pi omits the data.
+
 ## Config
 
-`~/.pi/agent/ext/statusline.json` (global) and `<cwd>/.pi/ext/statusline.json` (project, wins per key). Keys are those of the old `statusLine` setting: `type`, `preset`, `chip` (`style`), `theme`, `icons`, `layout`, `segments`, `separator`, `colors`, `padding`, `command`, `refreshInterval`. In a git worktree without this file, the main checkout's copy applies.
+`~/.pi/agent/ext/statusline.json` (global) and `<cwd>/.pi/ext/statusline.json` (project, wins per key). The keys are: `type`, `preset`, `chip` (`style`), `theme`, `icons`, `layout`, `fastModeDisplay`, `segments`, `separator`, `colors`, `padding`, `command`, `refreshInterval`. In a git worktree without this file, the main checkout's copy applies.
+
+The project editor previews inherited values. Choosing a project preset resets inherited layout and style overrides for that project.
 
 Without either file, the old `statusLine` setting applies (through `settings.get`, with `command` from `~/.pi/agent/settings.json` only). Without that too, the `minimal` preset applies.
 
@@ -59,7 +86,7 @@ For example, this draws two model badges with different colors:
 - Labels: a 5-hour window is `5h` and a week is `wk`. `Weekly Opus` is `wk Opus`, `Gemini Models: Weekly` is `Gemini wk`; Cursor's `Total`, `Auto`, and `API` stay as they are.
 - Color: the context roles, by the highest window: above 90% high, above 70% warn, else ok.
 - Hidden for other providers, for a provider without a login or with a fetch error, and under pi versions without `usage.get` (pi-rust 0.8.2 and older).
-- The extension asks pi only while a usage segment is in the status line: at once, every 90 seconds, and when a run ends. pi keeps each result for 60 seconds (5 minutes for `google-antigravity`).
+- The extension checks for visible usage modules every two seconds and redraws when the reply arrives. It fetches every 90 seconds and after each run, with at least five seconds between requests. pi keeps each result for 60 seconds (5 minutes for `google-antigravity`).
 
 `contextBar` shows the context use as 10 braille cells that fill from left to right in steps of 5%, for example `⣿⣿⣿⣿⣿⣿⡇⠀⠀⠀ 65%`. Each cell is blank (U+2800), half (`⡇`), or full (`⣿`).
 

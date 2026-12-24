@@ -36,6 +36,8 @@ pub struct StatusLineSettings {
     pub icons: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fast_mode_display: Option<String>,
     /// Segment names for one line, or a list of lines.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub segments: Option<Value>,
@@ -110,30 +112,36 @@ impl StatusLineConfig {
             Some("codex") => {
                 let items = external::read_codex_items(&external::codex_config_path(home))
                     .unwrap_or_default();
-                Some(Self::Builtin(BuiltinStatusLine::from_codex(&items, pad)))
+                let mut line = BuiltinStatusLine::from_codex(&items, pad);
+                if let Some(display) = &settings.fast_mode_display {
+                    line.fast_mode_display.clone_from(display);
+                }
+                Some(Self::Builtin(line))
             }
             Some(_) => None,
         }
     }
 }
 
+pub(crate) const PRESET_OVERRIDES: [&str; 7] = [
+    "chip",
+    "style",
+    "theme",
+    "icons",
+    "segments",
+    "separator",
+    "layout",
+];
+
 /// The `statusLine` value after `/statusline <choice>`. A preset clears `chip`, `style`,
-/// `theme`, `icons`, `segments`, and `separator`; `command`, `colors`, and `padding` stay.
+/// `theme`, `icons`, `segments`, `layout`, and `separator`; other overrides stay.
 pub fn status_line_choice(current: Option<Value>, choice: &str) -> Result<Value, String> {
     let mut object = match current {
         Some(Value::Object(object)) => object,
         _ => serde_json::Map::new(),
     };
     if preset_names().any(|preset| preset == choice) {
-        for key in [
-            "chip",
-            "style",
-            "theme",
-            "icons",
-            "segments",
-            "separator",
-            "layout",
-        ] {
+        for key in PRESET_OVERRIDES {
             object.remove(key);
         }
         object.insert("type".into(), json!("builtin"));

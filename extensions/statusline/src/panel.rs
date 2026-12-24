@@ -53,22 +53,23 @@ async fn open_editor(footer: Arc<Footer>, host: Host) -> Result<()> {
         }
         _ => return Ok(()),
     };
-    let badge_defaults = if scope == "Project" {
+    let defaults = if scope == "Project" {
         Footer::global_value(&host).unwrap_or(Value::Null)
     } else {
         Value::Null
     };
+    let project = scope == "Project";
     let save_path = path.clone();
     let save_host = host.clone();
     let save = Box::new(move |value: Value| {
-        if scope == "Project" && !Footer::trusted(&save_host) {
+        if project && !Footer::trusted(&save_host) {
             return Err("Project is not trusted.".into());
         }
         sources::write_config(&save_path, &value)
     });
     let mut editor = StatusLineEditor::new(value, footer.home().to_path_buf(), save)
-        .with_badge_defaults(badge_defaults)
-        .with_config_path(path);
+        .with_badge_defaults(defaults)
+        .with_scope(scope, path);
     let mut shown = editor.preview_value();
     footer.show_preview(&host, &shown).await;
     let result = run_editor(&footer, &host, &mut editor, &mut shown).await;
@@ -83,7 +84,8 @@ async fn run_editor(
     editor: &mut StatusLineEditor,
     shown: &mut Value,
 ) -> Result<()> {
-    let mut panel = host.panel(editor.render(DEFAULT_WIDTH, &[])).open().await?;
+    let initial_width = host.surface_width("footer").unwrap_or(DEFAULT_WIDTH);
+    let mut panel = host.panel(editor.render(initial_width, &[])).open().await?;
     loop {
         match panel.next_event().await {
             PanelEvent::Key(key) => {
@@ -100,7 +102,7 @@ async fn run_editor(
             PanelEvent::Resize(_) => {}
             PanelEvent::Closed => return Ok(()),
         }
-        let width = panel.width().unwrap_or(DEFAULT_WIDTH);
+        let width = panel.width().unwrap_or(initial_width);
         panel.set_lines(editor.render(width, &[]))?;
     }
     panel.close(Value::Null).await.map(|_| ())

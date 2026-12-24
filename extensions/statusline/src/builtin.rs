@@ -3,10 +3,12 @@
 
 use std::collections::BTreeMap;
 
-use pi_ext_sdk::style::{truncate, visible_width};
+mod render;
+
+use pi_ext_sdk::style::bold;
 use serde_json::Value;
 
-use crate::chips::{BarColors, Chip, Fg, Piece, join};
+use crate::chips::{BarColors, Chip, Fg, Piece};
 use crate::colors::ThemeColor;
 use crate::config::StatusLineSettings;
 use crate::icons::Icons;
@@ -14,8 +16,6 @@ use crate::model::StatusSnapshot;
 use crate::presets::{PRESETS, Preset};
 use crate::segments::{Item, ItemKind, Segment, bar_cell_parts, segment_text};
 use crate::themes::{Palette, Role, parse_badge_hex, parse_hex};
-
-const MIN_RIGHT: usize = 8;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuiltinStatusLine {
@@ -28,6 +28,7 @@ pub struct BuiltinStatusLine {
     pub colors: BTreeMap<String, String>,
     pub padding: usize,
     pub layout: String,
+    pub fast_mode_display: String,
 }
 
 impl BuiltinStatusLine {
@@ -68,6 +69,10 @@ impl BuiltinStatusLine {
             colors: settings.colors.clone().unwrap_or_default(),
             padding,
             layout: settings.layout.clone().unwrap_or_else(|| "spread".into()),
+            fast_mode_display: settings
+                .fast_mode_display
+                .clone()
+                .unwrap_or_else(|| "active".into()),
         }
     }
 
@@ -95,6 +100,7 @@ impl BuiltinStatusLine {
             colors: BTreeMap::new(),
             padding,
             layout: "compact".into(),
+            fast_mode_display: "active".into(),
         }
     }
 
@@ -104,72 +110,12 @@ impl BuiltinStatusLine {
         self.lines.iter().flatten().any(is)
     }
 
-    /// The status lines for `width` columns; empty when no segment has anything to show.
-    pub fn render(&self, snapshot: &StatusSnapshot, width: usize) -> Vec<String> {
-        if width <= self.padding {
-            return Vec::new();
-        }
-        let inner = width.saturating_sub(self.padding);
-        let pad = " ".repeat(width.min(self.padding));
-        let lines = self.lines.iter().flat_map(|line| {
-            let rows: Vec<&[Item]> = if self.layout == "stacked" {
-                line.split(Item::is_fill).collect()
-            } else {
-                vec![line.as_slice()]
-            };
-            rows.into_iter()
-                .filter_map(|row| self.render_line(row, snapshot, inner))
-        });
-        lines.map(|line| format!("{pad}{line}")).collect()
-    }
-
-    fn render_line(
-        &self,
-        line: &[Item],
-        snapshot: &StatusSnapshot,
-        width: usize,
-    ) -> Option<String> {
-        let split = if self.layout == "compact" {
-            line.len()
-        } else {
-            line.iter().position(Item::is_fill).unwrap_or(line.len())
-        };
-        let pieces = |items: &[Item]| -> Vec<Piece> {
-            items
-                .iter()
-                .filter_map(|item| self.piece(item, snapshot))
-                .collect()
-        };
-        let (left, right) = (
-            pieces(&line[..split]),
-            pieces(line.get(split + 1..).unwrap_or_default()),
-        );
-        if left.is_empty() && right.is_empty() {
+    fn piece(&self, item: &Item, snapshot: &StatusSnapshot) -> Option<Piece> {
+        let fast = item.kind == ItemKind::Segment(Segment::FastMode);
+        if fast && !self.show_fast(snapshot) {
             return None;
         }
-        let left = join(self.chip, &left, &self.separator, false);
-        let right = join(self.chip, &right, &self.separator, true);
-        let (left_width, right_width) = (visible_width(&left), visible_width(&right));
-        if left_width == 0 || right_width == 0 {
-            let line = if left_width > 0 { left } else { right };
-            return Some(truncate(&line, width));
-        }
-        if left_width + 1 + right_width <= width {
-            return Some(format!(
-                "{left}{}{right}",
-                " ".repeat(width - left_width - right_width)
-            ));
-        }
-        // A right side that does not fit is cut from its end, while at least 8 columns remain for it.
-        if left_width + 1 + MIN_RIGHT <= width {
-            let right = truncate(&right, width - left_width - 1);
-            let gap = width - left_width - visible_width(&right);
-            return Some(format!("{left}{}{right}", " ".repeat(gap)));
-        }
-        Some(truncate(&left, width))
-    }
-
-    fn piece(&self, item: &Item, snapshot: &StatusSnapshot) -> Option<Piece> {
+        let active = fast && snapshot.fast_mode.is_some_and(|mode| mode.active);
         let (text, role, name, icon) = match &item.kind {
             ItemKind::Segment(segment) => (
                 segment_text(*segment, snapshot)?,
@@ -185,10 +131,11 @@ impl BuiltinStatusLine {
         let icon = item
             .icon
             .as_deref()
-            .or(icon)
+            .or(icon.filter(|_| !fast || active))
             .filter(|icon| !icon.is_empty());
         let start = icon.map_or(0, |icon| icon.chars().count() + 1);
         let text = icon.map_or(text.clone(), |icon| format!("{icon} {text}"));
+        let text = if active { bold(&text) } else { text };
         let bar = match &item.kind {
             ItemKind::Segment(Segment::ContextBar) if !snapshot.context_parts.is_empty() => {
                 snapshot.context_percent().map(|percent| BarColors {

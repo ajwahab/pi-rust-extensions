@@ -8,11 +8,10 @@ use serde_json::{Value, json};
 
 use crate::badge_colors::badge_lines;
 use crate::badge_editor::{BadgeEditor, BadgeOutput};
-use crate::builtin::BuiltinStatusLine;
 use crate::colors::ThemeColor;
-use crate::config::{StatusLineSettings, status_line_choice};
+use crate::config::{PRESET_OVERRIDES, status_line_choice};
 use crate::editor_items::build_items;
-use crate::layout::{change_layout, layout_items, layout_values};
+use crate::layout::{change_layout, layout_items, layout_key};
 use crate::list::{ListOutput, SettingsList};
 use crate::segments::{Item, ItemKind, Segment};
 
@@ -40,7 +39,9 @@ pub fn edit_value(current: &Value, id: &str, selected: &str, home: &Path) -> Res
         return status_line_choice(Some(current.clone()), selected);
     }
     let mut value = current.clone();
-    value["type"] = json!("builtin");
+    if id != "fastModeDisplay" {
+        value["type"] = json!("builtin");
+    }
     match id {
         "source" => {}
         "segments" => {
@@ -48,9 +49,7 @@ pub fn edit_value(current: &Value, id: &str, selected: &str, home: &Path) -> Res
         }
         "padding" => value[id] = json!(selected.parse::<u8>().map_err(|error| error.to_string())?),
         "context" => {
-            let settings: StatusLineSettings =
-                serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
-            let mut lines = layout_values(&BuiltinStatusLine::from_settings(&settings, 0));
+            let mut lines = badge_lines(&value);
             let mut replaced = false;
             for line in &mut lines {
                 line.retain_mut(|item| {
@@ -62,7 +61,11 @@ pub fn edit_value(current: &Value, id: &str, selected: &str, home: &Path) -> Res
                     if selected == "hidden" || replaced {
                         return false;
                     }
-                    item["segment"] = json!(selected);
+                    if item.is_string() {
+                        *item = json!(selected);
+                    } else {
+                        item["segment"] = json!(selected);
+                    }
                     replaced = true;
                     true
                 });
@@ -92,7 +95,8 @@ pub struct StatusLineEditor {
     list: SettingsList,
     layout: Option<(Vec<Vec<Value>>, SettingsList)>,
     badges: Option<BadgeEditor>,
-    badge_defaults: Value,
+    defaults: Value,
+    scope: String,
     save: Save,
     home: PathBuf,
     config_path: PathBuf,
@@ -102,16 +106,15 @@ pub struct StatusLineEditor {
 
 impl StatusLineEditor {
     pub fn new(value: Option<Value>, home: PathBuf, save: Save) -> Self {
-        let value = value
-            .filter(Value::is_object)
-            .unwrap_or_else(|| json!({"type": "off"}));
+        let value = value.filter(Value::is_object).unwrap_or_else(|| json!({}));
         let list = SettingsList::new(build_items(&value));
         Self {
             value,
             list,
             layout: None,
             badges: None,
-            badge_defaults: json!({}),
+            defaults: json!({}),
+            scope: "Global".into(),
             save,
             home,
             config_path: PathBuf::from("~/.pi/agent/ext/statusline.json"),
@@ -124,22 +127,44 @@ impl StatusLineEditor {
         self.list.select_item(id);
     }
 
-    pub fn with_config_path(mut self, path: PathBuf) -> Self {
+    pub fn with_scope(mut self, scope: String, path: PathBuf) -> Self {
+        self.scope = scope;
         self.config_path = path;
         self
     }
 
-    /// The inherited settings (global, for a project) that Badge colors shows under this scope's value.
-    /// Saving still writes only this scope's value with the edited `segments`.
+    /// Show inherited values without writing them to the project file.
     pub fn with_badge_defaults(mut self, defaults: Value) -> Self {
-        self.badge_defaults = defaults;
+        self.defaults = defaults;
+        self.list = SettingsList::new(build_items(&self.over_defaults(&self.value)));
         self
     }
 
     fn over_defaults(&self, value: &Value) -> Value {
-        let mut merged = self.badge_defaults.as_object().cloned().unwrap_or_default();
+        let mut merged = self.defaults.as_object().cloned().unwrap_or_default();
         merged.extend(value.as_object().cloned().unwrap_or_default());
         Value::Object(merged)
+    }
+
+    fn edited(&self, id: &str, selected: &str) -> Result<Value, String> {
+        if id == "context" {
+            let effective = self.over_defaults(&self.value);
+            let mut layout = edit_value(&effective, id, selected, &self.home)?;
+            let mut value = self.value.clone();
+            value["type"] = json!("builtin");
+            value["segments"] = layout["segments"].take();
+            return Ok(value);
+        }
+        let mut value = edit_value(&self.value, id, selected, &self.home)?;
+        if id == "preset" {
+            // A removed project key inherits the global override; null restores the preset.
+            for key in PRESET_OVERRIDES {
+                if self.defaults.get(key).is_some() {
+                    value[key] = Value::Null;
+                }
+            }
+        }
+        Ok(value)
     }
 
     pub fn handle_input(&mut self, data: &str) {
@@ -159,7 +184,7 @@ impl StatusLineEditor {
             return;
         }
         if let Some((mut lines, mut list)) = self.layout.take() {
-            match list.handle_key(key) {
+            match layout_key(&mut list, &mut lines, key) {
                 ListOutput::Cancel => return,
                 ListOutput::Change(id, _) if id == "apply" => {
                     return self.apply_change("segments", &json!(lines).to_string());
@@ -181,9 +206,12 @@ impl StatusLineEditor {
                 self.badges = Some(BadgeEditor::new(lines));
             }
             ListOutput::Open(_) => {
-                let settings: StatusLineSettings =
-                    serde_json::from_value(self.value.clone()).unwrap_or_default();
-                let mut lines = layout_values(&BuiltinStatusLine::from_settings(&settings, 0));
+                let mut lines = badge_lines(&self.over_defaults(&self.value));
+                for item in lines.iter_mut().flatten() {
+                    if let Some(segment) = item.as_str().and_then(Segment::from_name) {
+                        *item = json!({"segment":segment.name()});
+                    }
+                }
                 if lines.is_empty() {
                     lines.push(Vec::new());
                 }
@@ -222,14 +250,19 @@ impl StatusLineEditor {
         let Some((id, selected)) = highlighted else {
             return self.value.clone();
         };
-        match edit_value(&self.value, &id, &selected, &self.home) {
-            Ok(value) if matches!(value["type"].as_str(), Some("builtin" | "off")) => value,
+        match self.edited(&id, &selected) {
+            Ok(value)
+                if id == "fastModeDisplay"
+                    || matches!(value["type"].as_str(), Some("builtin" | "off")) =>
+            {
+                value
+            }
             _ => self.value.clone(),
         }
     }
 
     pub fn apply_change(&mut self, id: &str, selected: &str) {
-        let result = edit_value(&self.value, id, selected, &self.home).and_then(|value| {
+        let result = self.edited(id, selected).and_then(|value| {
             (self.save)(value.clone())?;
             Ok(value)
         });
@@ -240,13 +273,17 @@ impl StatusLineEditor {
             }
             Err(error) => self.error = Some(error),
         }
-        self.list.replace(build_items(&self.value), id);
+        self.list
+            .replace(build_items(&self.over_defaults(&self.value)), id);
     }
 
     pub fn render(&self, width: usize, preview: &[String]) -> Vec<String> {
-        let mut lines = vec![
-            ThemeColor::Accent.paint(&format!("Status line · {}", self.config_path.display())),
-        ];
+        let mut title = format!("Status line · {}", self.scope);
+        let path = crate::model::format_cwd(&self.config_path, Some(&self.home));
+        if style::visible_width(&title) + 3 + style::visible_width(&path) <= width {
+            title.push_str(&format!(" · {path}"));
+        }
+        let mut lines = vec![ThemeColor::Accent.paint(&title)];
         if let Some(error) = &self.error {
             lines.push(ThemeColor::Error.paint(error));
         }

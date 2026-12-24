@@ -10,43 +10,9 @@ use crate::themes::Role;
 
 pub use crate::items::{Item, ItemKind};
 
-pub const BAR_CELLS: usize = 10;
-
-/// The part that fills each bar cell, or `None` for an empty cell. The used half-cell steps are
-/// shared by the parts in proportion to their tokens, and a cell has the part of its left half.
-pub fn bar_cell_parts(percent: f64, parts: &[u64]) -> Vec<Option<usize>> {
-    let steps = BAR_CELLS * 2;
-    let used = ((percent.clamp(0.0, 100.0) / 100.0) * steps as f64).round() as usize;
-    let total = parts.iter().sum::<u64>().max(1) as u128;
-    let mut sum = 0u128;
-    let ends: Vec<usize> = parts
-        .iter()
-        .map(|tokens| {
-            sum += u128::from(*tokens);
-            ((sum * used as u128 + total / 2) / total) as usize
-        })
-        .collect();
-    let last = parts.len().saturating_sub(1);
-    (0..BAR_CELLS)
-        .map(|cell| {
-            let step = cell * 2;
-            (step < used).then(|| ends.iter().position(|&end| end > step).unwrap_or(last))
-        })
-        .collect()
-}
-
-/// A braille bar in half-cell steps: `⣿` full, `⡇` half, and the blank braille cell
-/// (U+2800) for empty, which keeps the bar width fixed.
-fn braille_bar(percent: f64) -> String {
-    let halves = ((percent / 100.0) * (BAR_CELLS * 2) as f64).round() as usize;
-    let (full, half) = (halves / 2, halves % 2);
-    format!(
-        "{}{}{}",
-        "⣿".repeat(full),
-        "⡇".repeat(half),
-        "\u{2800}".repeat(BAR_CELLS - full - half)
-    )
-}
+mod bar;
+use bar::braille_bar;
+pub use bar::{BAR_CELLS, bar_cell_parts};
 
 macro_rules! segments {
     ($($variant:ident => $name:literal $(| $alias:literal)*),* $(,)?) => {
@@ -80,6 +46,7 @@ segments! {
     ModelWithReasoning => "modelWithReasoning" | "model-with-reasoning",
     Provider => "provider",
     Thinking => "thinking" | "reasoning",
+    FastMode => "fastMode" | "fast-mode",
     Tokens => "tokens",
     TokensIn => "tokensIn" | "total-input-tokens",
     TokensOut => "tokensOut" | "total-output-tokens",
@@ -116,6 +83,10 @@ impl Segment {
                 Role::Model
             }
             Segment::Thinking => Role::Thinking,
+            Segment::FastMode if snapshot.fast_mode.is_some_and(|mode| mode.active) => {
+                Role::ContextWarn
+            }
+            Segment::FastMode => Role::Meta,
             Segment::Tokens | Segment::TokensIn | Segment::TokensOut | Segment::TokensUsed => {
                 Role::Tokens
             }
@@ -207,17 +178,27 @@ pub fn segment_text(segment: Segment, snapshot: &StatusSnapshot) -> Option<Strin
         Segment::SessionId => {
             Some(snapshot.session_id.chars().take(8).collect()).filter(|id: &String| !id.is_empty())
         }
-        Segment::Model => Some(match (&snapshot.model, &snapshot.routed) {
-            (Some(model), Some((routed, _))) => format!("{} → {routed}", model.id),
-            (Some(model), None) => model.id.clone(),
-            (None, _) => "no-model".to_string(),
-        }),
-        Segment::ModelWithReasoning => {
-            let model = segment_text(Segment::Model, snapshot)?;
-            Some(match level() {
-                Some(level) => format!("{model} {level}"),
-                None => model,
-            })
+        Segment::Model | Segment::ModelWithReasoning => {
+            let mut text = snapshot
+                .model
+                .as_ref()
+                .map_or_else(|| "no-model".into(), |m| m.id.clone());
+            let reasoning = segment == Segment::ModelWithReasoning;
+            if reasoning && let Some(level) = level() {
+                text.push_str(&format!(" {level}"));
+            }
+            if let Some((id, routed_level)) = &snapshot.routed {
+                text.push_str(&format!(" → {id}"));
+                if reasoning && let Some(level) = routed_level {
+                    text.push_str(&format!(" {level}"));
+                }
+            }
+            Some(text)
+        }
+        Segment::FastMode => {
+            let mode = snapshot.fast_mode?;
+            mode.available
+                .then(|| if mode.active { "FAST" } else { "Fast off" }.into())
         }
         Segment::Provider => snapshot.model.as_ref().map(|model| model.provider.clone()),
         Segment::Thinking => level(),
