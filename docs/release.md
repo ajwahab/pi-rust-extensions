@@ -13,9 +13,13 @@ Releases are automatic, as in pi-rust. After CI passes on `main`, `.github/workf
 | `fix:`, `revert:`, `perf:` | Patch | Patch |
 | `chore:`, `ci:`, `docs:`, `test:`, `refactor:`, and others | None | None |
 
-When a release is due, the `plan` job runs `cargo xtask prepare <version>`. It sets the workspace version in `Cargo.toml` and each extension version in `marketplace.json`, refreshes `Cargo.lock`, and adds a section to `CHANGELOG.md`. It commits `chore(release): v<version>` to `main`, pushes the annotated tag, and builds and publishes in the same run. A push with `GITHUB_TOKEN` starts no other workflow, so the tag does not start a second run. When `main` has moved past the commit CI tested, the run skips publishing and the next CI run on `main` releases it.
+When a release is due, the `plan` job runs `cargo xtask prepare <version>`. It sets the marketplace version in `Cargo.toml`, updates changed entries in `marketplace.json`, refreshes `Cargo.lock`, and adds a section to `CHANGELOG.md`. It commits `chore(release): v<version>` to `main`, pushes the annotated tag, and builds and publishes in the same run. A push with `GITHUB_TOKEN` starts no other workflow, so the tag does not start a second run. When `main` has moved past the commit CI tested, the run skips publishing and the next CI run on `main` releases it.
 
-A workspace version without a tag is released as is. To pick a version by hand, set `version` in `[workspace.package]` and update `marketplace.json`, then merge. Pushing the tag `v<version>` yourself also releases that exact version, and `cargo xtask check-tag` stops the run when the tag is not `v` plus the workspace version.
+The workspace version and tag identify a marketplace release. An extension's version identifies the release that last changed it. For example, if only `recap` changes in `v0.5.36`, it gets `0.5.36` and `todo` keeps its prior version. A marketplace-only release can leave all extension versions unchanged.
+
+`prepare` compares HEAD to the nearest release tag. It versions new entries, changes to launch arguments, and changes to extension source, manifests, build scripts, bundled skills, and Swift helpers. It follows non-dev dependencies, including the shared SDK. A change to the SDK runtime affects every extension. Repackaging, descriptions, tags, READMEs, and separate test files do not count. Pi clients that compare release tags can still offer updates for unchanged entries.
+
+A workspace version without a tag is released as is. To pick a version by hand, set `version` in `[workspace.package]` and let `prepare` update the catalog. Pushing the tag `v<version>` yourself also releases that exact version, and `cargo xtask check-tag` stops the run when the tag is not `v` plus the workspace version.
 
 Run the workflow by hand with `bump` (`auto`, `patch`, `minor`, or `major`) and `dry_run`. A dry run builds every target and the index without a tag or a release. A tag such as `v0.2.0-rc.1` creates a GitHub prerelease. `releases/latest` excludes prereleases.
 

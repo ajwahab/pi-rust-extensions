@@ -1,6 +1,7 @@
 //! Release tooling: `cargo xtask plan | prepare | notes | check-tag`, ported from pi-rust.
 //! Versions come from conventional commits since the last `v*` tag; see `usage()`.
 
+mod affected;
 mod changelog;
 mod manifest;
 mod version;
@@ -13,7 +14,7 @@ use version::{Bump, Change, Commit, Version, classify, required_bump};
 fn usage() -> String {
     "usage: cargo xtask <command>
   plan [--bump auto|patch|minor|major] [--github-output]   next version from conventional commits
-  prepare <version>   set the workspace and catalog versions, refresh Cargo.lock, update CHANGELOG.md
+  prepare <version>   version the marketplace and changed extensions, refresh Cargo.lock, update CHANGELOG.md
   notes <version>     print the CHANGELOG.md section for a version
   check-tag <tag>     fail unless the tag matches the workspace version"
         .into()
@@ -56,10 +57,16 @@ fn workspace_version() -> Result<Version, String> {
 }
 
 /// The nearest `v*` tag reachable from HEAD.
-fn last_tag() -> Option<String> {
-    git(&["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"])
-        .ok()
-        .map(|tag| tag.trim().to_string())
+fn last_tag() -> Result<Option<String>, String> {
+    let name = git(&[
+        "describe",
+        "--tags",
+        "--abbrev=0",
+        "--always",
+        "--match",
+        "v[0-9]*",
+    ])?;
+    Ok(name.starts_with('v').then(|| name.trim().to_string()))
 }
 
 fn tag_exists(tag: &str) -> bool {
@@ -93,17 +100,14 @@ fn commits_since(tag: Option<&str>) -> Result<Vec<Commit>, String> {
         .collect())
 }
 
-fn changes() -> Result<Vec<Change>, String> {
-    Ok(commits_since(last_tag().as_deref())?
-        .iter()
-        .filter_map(classify)
-        .collect())
+fn changes(tag: Option<&str>) -> Result<Vec<Change>, String> {
+    Ok(commits_since(tag)?.iter().filter_map(classify).collect())
 }
 
 /// The next version, or `None` when no commit since the last tag needs a release.
 fn plan(bump: Option<Bump>) -> Result<(Option<Version>, usize), String> {
     let current = workspace_version()?;
-    let changes = changes()?;
+    let changes = changes(last_tag()?.as_deref())?;
     // A version that was never tagged is released as-is, for example after a manual bump.
     if !tag_exists(&format!("v{current}")) {
         return Ok((Some(current), changes.len()));
@@ -115,15 +119,26 @@ fn plan(bump: Option<Bump>) -> Result<(Option<Version>, usize), String> {
 }
 
 fn prepare(version: &Version) -> Result<(), String> {
-    let changes = changes()?;
+    let tag = last_tag()?;
+    let changes = changes(tag.as_deref())?;
+    let current = read("marketplace.json")?;
+    let catalog = match tag.as_deref() {
+        Some(tag) => {
+            let prior = git(&["show", &format!("{tag}:marketplace.json")])?;
+            manifest::set_catalog_versions(
+                &current,
+                version,
+                Some((tag, &prior)),
+                &affected::since(tag)?,
+            )?
+        }
+        None => manifest::set_catalog_versions(&current, version, None, &Default::default())?,
+    };
     write(
         "Cargo.toml",
         &manifest::set_workspace_version(&read("Cargo.toml")?, version)?,
     )?;
-    write(
-        "marketplace.json",
-        &manifest::set_catalog_version(&read("marketplace.json")?, version)?,
-    )?;
+    write("marketplace.json", &catalog)?;
     let status = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
         .args(["update", "--workspace", "--offline"])
         .current_dir(root())

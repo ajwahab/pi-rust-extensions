@@ -1,5 +1,7 @@
 //! The workspace version in `Cargo.toml` and the extension versions in `marketplace.json`.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde_json::Value;
 
 use crate::version::Version;
@@ -46,22 +48,56 @@ pub fn set_workspace_version(manifest: &str, version: &Version) -> Result<String
     Ok(lines.join("\n") + "\n")
 }
 
-/// `catalog` with every extension `version` set to `version`, in the same layout.
-pub fn set_catalog_version(catalog: &str, version: &Version) -> Result<String, String> {
-    let mut value: Value =
-        serde_json::from_str(catalog).map_err(|error| format!("marketplace.json: {error}"))?;
-    let extensions = value["extensions"]
-        .as_array_mut()
-        .ok_or("marketplace.json has no extensions array")?;
-    for extension in extensions {
-        if let Some(entry) = extension
-            .as_object_mut()
-            .filter(|entry| entry.contains_key("version"))
-        {
-            entry.insert("version".into(), Value::String(version.to_string()));
+fn parse_catalog(text: &str) -> Result<Value, String> {
+    let catalog: Value =
+        serde_json::from_str(text).map_err(|error| format!("marketplace.json: {error}"))?;
+    if !catalog["extensions"].is_array() {
+        return Err("marketplace.json has no extensions array".into());
+    }
+    Ok(catalog)
+}
+
+fn launch_args(entry: &Value, name: &str) -> Value {
+    entry
+        .get("args")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!([name]))
+}
+
+pub fn set_catalog_versions(
+    catalog: &str,
+    version: &Version,
+    previous: Option<(&str, &str)>,
+    changed: &BTreeSet<String>,
+) -> Result<String, String> {
+    let mut prior = BTreeMap::new();
+    if let Some((tag, text)) = previous {
+        let catalog = parse_catalog(text)?;
+        for entry in catalog["extensions"].as_array().unwrap() {
+            let name = entry["name"].as_str().ok_or("missing extension name")?;
+            let old = entry["version"]
+                .as_str()
+                .unwrap_or(tag.trim_start_matches('v'));
+            prior.insert(
+                name.to_string(),
+                (old.to_string(), launch_args(entry, name)),
+            );
         }
     }
-    serde_json::to_string_pretty(&value)
+
+    let mut catalog = parse_catalog(catalog)?;
+    let next = version.to_string();
+    for entry in catalog["extensions"].as_array_mut().unwrap() {
+        let name = entry["name"].as_str().ok_or("missing extension name")?;
+        let selected = match prior.get(name) {
+            Some((old, args)) if !changed.contains(name) && *args == launch_args(entry, name) => {
+                old
+            }
+            _ => &next,
+        };
+        entry["version"] = Value::String(selected.clone());
+    }
+    serde_json::to_string_pretty(&catalog)
         .map(|text| text + "\n")
         .map_err(|error| error.to_string())
 }
@@ -91,21 +127,57 @@ mod tests {
             "/../../marketplace.json"
         ))
         .unwrap();
-        let current = workspace_version(
-            &std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml"))
-                .unwrap(),
+        let next: Version = "9.9.9".parse().unwrap();
+        let updated = set_catalog_versions(
+            &catalog,
+            &next,
+            Some(("v1.0.0", &catalog)),
+            &BTreeSet::new(),
         )
         .unwrap();
         assert_eq!(
-            set_catalog_version(&catalog, &current).unwrap(),
-            catalog,
-            "marketplace.json is not in serde_json pretty layout"
+            updated, catalog,
+            "unchanged catalog must keep its layout and versions"
         );
-        let next: Version = "9.9.9".parse().unwrap();
-        let updated = set_catalog_version(&catalog, &next).unwrap();
-        assert_eq!(
-            updated.matches("\"version\": \"9.9.9\"").count(),
-            catalog.matches("\"version\": \"").count()
-        );
+    }
+
+    #[test]
+    fn only_new_changed_or_reconfigured_entries_advance() {
+        let prior = r#"{"extensions":[
+            {"name":"todo","version":"1.0.0","description":"old"},
+            {"name":"hooks","version":"1.2.0"},
+            {"name":"lens","args":["lens"]},
+            {"name":"goal"}
+        ]}"#;
+        let current = r#"{"extensions":[
+            {"name":"todo","version":"1.0.0","description":"new","binary":"pi-rust-ext-extra"},
+            {"name":"hooks","version":"1.2.0"},
+            {"name":"lens","args":["lens","--mode"]},
+            {"name":"goal","args":["goal"]},
+            {"name":"new"}
+        ]}"#;
+        let next = "1.5.0".parse().unwrap();
+        let changed = BTreeSet::from(["hooks".to_string()]);
+        let update =
+            |text| set_catalog_versions(text, &next, Some(("v1.4.0", prior)), &changed).unwrap();
+        let updated = update(current);
+        assert_eq!(update(&updated), updated);
+        let catalog = parse_catalog(&updated).unwrap();
+        let versions: Vec<_> = catalog["extensions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["version"].as_str().unwrap())
+            .collect();
+        assert_eq!(versions, ["1.0.0", "1.5.0", "1.5.0", "1.4.0", "1.5.0"]);
+    }
+
+    #[test]
+    fn first_release_versions_every_entry() {
+        let catalog = r#"{"extensions":[{"name":"todo"},{"name":"hooks","version":"0.0.1"}]}"#;
+        let updated =
+            set_catalog_versions(catalog, &"1.0.0".parse().unwrap(), None, &BTreeSet::new())
+                .unwrap();
+        assert_eq!(updated.matches("\"version\": \"1.0.0\"").count(), 2);
     }
 }
