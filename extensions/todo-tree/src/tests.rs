@@ -466,6 +466,62 @@ async fn guide_and_pending_notes_share_the_start_reply() {
     host.finish().await.unwrap();
 }
 
+#[test]
+fn settings_change_by_key_within_file_limits() {
+    let config = Config::default();
+    assert!(config.set("guide", "on").unwrap().guide);
+    assert_eq!(config.set("notify", "off").unwrap().notify, Notify::Off);
+    assert_eq!(config.set("maxLines", "50").unwrap().max_lines, 20);
+    assert_eq!(config.set("stalePercent", "0").unwrap().stale_percent, 1);
+    for (key, value) in [
+        ("guide", "yes"),
+        ("notify", "later"),
+        ("maxLines", "x"),
+        ("nope", "on"),
+    ] {
+        assert!(config.set(key, value).is_err(), "{key} {value}");
+    }
+    let summary = config.summary();
+    assert!(
+        summary.contains("guide: off") && summary.contains("notify: nextTurn"),
+        "{summary}"
+    );
+}
+
+#[tokio::test]
+async fn settings_command_reaches_other_agents_at_their_next_prompt() {
+    let tmp = TempDir::new().unwrap();
+    let start = || {
+        TestHost::start(extension(Config::default(), Scope::default()))
+            .agent_dir(tmp.path().display().to_string())
+    };
+    let prompt = json!({"name":"before_agent_start","event":{}});
+    let mut other = start();
+    other.initialize().await;
+    assert!(guide(&request(&mut other, "event", prompt.clone()).await).is_none());
+    let mut host = start();
+    host.initialize().await;
+    let mut notes = Vec::new();
+    for args in ["settings guide on", "settings"] {
+        let params = json!({"name":"todo-tree","args":args,"ctx":{"mode":"json","hasUI":false}});
+        let reply = host
+            .drive(12, "command.run", params, |method, params| {
+                if method == "ui.notify" {
+                    notes.push(params["message"].to_string());
+                }
+                Value::Null
+            })
+            .await;
+        assert!(reply.get("error").is_none(), "{reply}");
+    }
+    assert!(notes[0].contains("Set guide to on"), "{notes:?}");
+    assert!(notes[1].contains("guide: on"), "{notes:?}");
+    assert!(Config::load(tmp.path()).guide);
+    assert!(guide(&request(&mut other, "event", prompt).await).is_some());
+    host.finish().await.unwrap();
+    other.finish().await.unwrap();
+}
+
 #[tokio::test]
 async fn next_turn_preserves_other_extensions_drafts_and_continuation() {
     let tmp = TempDir::new().unwrap();

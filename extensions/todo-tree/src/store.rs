@@ -15,6 +15,7 @@ const WIDGET: &str = "todo-tree";
 
 struct Runtime {
     config: Config,
+    config_stamp: Option<SystemTime>,
     board: Board,
     path: Option<PathBuf>,
     stamp: Option<SystemTime>,
@@ -40,6 +41,7 @@ impl Store {
             serial: Arc::default(),
             inner: Arc::new(Mutex::new(Runtime {
                 config,
+                config_stamp: None,
                 board: Board::new(TodoState::default()),
                 path: None,
                 stamp: None,
@@ -64,9 +66,24 @@ impl Store {
     }
 
     pub async fn save(&self, host: &Host, config: Config) -> Result<()> {
-        disk::save(&host.agent_dir().join("ext/todo-tree.json"), &config)?;
+        disk::save(&Config::path(&host.agent_dir()), &config)?;
         self.lock().config = config;
         self.refresh(host).await
+    }
+
+    /// Settings saved by another agent or by hand apply from the next prompt.
+    fn reload_config(&self, host: &Host) {
+        let dir = host.agent_dir();
+        let Ok(stamp) = Config::path(&dir).metadata().and_then(|m| m.modified()) else {
+            return;
+        };
+        if self.lock().config_stamp == Some(stamp) {
+            return;
+        }
+        let config = Config::load(&dir);
+        let mut rt = self.lock();
+        rt.config = config;
+        rt.config_stamp = Some(stamp);
     }
 
     pub async fn open(&self, ev: &EventCtx) -> Result<()> {
@@ -357,8 +374,11 @@ impl Store {
             return Ok(none);
         }
         let _serial = self.serial.lock().await;
-        let config = self.config();
         let start = ev.name() == "before_agent_start";
+        if start {
+            self.reload_config(host);
+        }
+        let config = self.config();
         let turn = ev.name() == "turn_end";
         if turn {
             if config.warn {
@@ -451,7 +471,24 @@ impl Store {
             self.transact(None, None)?;
             self.publish(&host, false).await?;
         }
-        if let Some(note) = args.trim().strip_prefix("comment ") {
+        let args = args.trim();
+        if let Some(setting) = args.strip_prefix("settings ") {
+            let (key, value) = setting
+                .trim()
+                .split_once(' ')
+                .ok_or_else(|| Error::msg("Use /todo-tree settings KEY VALUE"))?;
+            let value = value.trim();
+            self.save(&host, self.config().set(key, value)?).await?;
+            let reload = if key == "overrideTodo" {
+                " Run /reload to apply it."
+            } else {
+                ""
+            };
+            return host
+                .notify_info(format!("Set {key} to {value}.{reload}"))
+                .await;
+        }
+        if let Some(note) = args.strip_prefix("comment ") {
             let (id, text) = note
                 .split_once(' ')
                 .ok_or_else(|| Error::msg("Use /todo-tree comment ID TEXT"))?;
@@ -463,19 +500,21 @@ impl Store {
                 .await?;
             return host.notify_info(message).await;
         }
-        if !host.has_ui()
-            || args.trim() == "list"
-            || host
+        let panel = host.has_ui()
+            && !host
                 .snapshot()
-                .is_some_and(|s| s.mode.as_deref() != Some("tui"))
-        {
+                .is_some_and(|s| s.mode.as_deref() != Some("tui"));
+        if !panel && args == "settings" {
+            return host.notify_info(self.config().summary()).await;
+        }
+        if !panel || args == "list" {
             return host
                 .notify_info(tree::listing(&self.state(), None, false))
                 .await;
         }
         self.lock().panel = true;
         self.refresh(&host).await?;
-        let result = ui::run(self.clone(), host.clone(), args.trim() == "settings").await;
+        let result = ui::run(self.clone(), host.clone(), args == "settings").await;
         self.lock().panel = false;
         self.refresh(&host).await?;
         result
