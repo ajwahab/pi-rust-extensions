@@ -1,6 +1,6 @@
 # pi-ext-sdk
 
-Created 2026-10-29. Last updated 2026-11-24.
+Created 2026-10-29. Last updated 2026-12-24.
 
 Rust SDK for pi-rust native extensions. pi starts the extension as a child process and talks JSON-RPC 2.0 with it, one JSON object per line on stdin and stdout. The protocol is in `docs/extensions/native-protocol.md` in the pi-rust repo (protocol version 1). The SDK runs the protocol loop. You register tools, commands, and event handlers, and you call pi through a `Host` handle.
 
@@ -57,6 +57,7 @@ pub fn main() -> ExitCode {
 | `.shortcut(key, description, \|ctx: CommandCtx\| ...)` | Adds a shortcut such as `ctrl+shift+t`. |
 | `.flag(FlagSpec::boolean("plan").default(false))` | Adds a CLI flag. |
 | `.on(event, \|ev: EventCtx\| async { Ok(EventReply) })` | Handles a pi event. `Ok(())` also works and means no change. |
+| `.on_later(event, ...)` | Like `.on`, but pi sends the event only after `host.subscribe_events(&[event])`. pi sends every subscribed event with its payload and a snapshot, so subscribe only when the extension needs the event, for example after its config turns a feature on. |
 | `.provider(name, config)` | Declares a provider (`baseUrl`, `api`, `apiKey`, `headers`, `models`, `oauth`). `OAuthSpec::builtin("anthropic").name("Anthropic #2").to_value()` gives it a login flow of pi. |
 | `.prepare_arguments(tool, \|args: Value, host\| ...)` | Changes the raw arguments of a tool before pi validates them. Returns the new arguments. |
 | `.render_tool_call(tool, \|req: ToolCallRender, host\| ...)`, `.render_tool_result(tool, ...)` | Draws the call or result row of a tool. Return `Some(lines)` for `req.width` columns, `None` for no lines, or `Rendered::new(lines).refresh_after(ms)` to be asked again later. A tool that the extension does not add, such as the built-in `bash`, gets these rows while no other renderer draws it. `SPINNER` in a line shows pi's spinner frame. |
