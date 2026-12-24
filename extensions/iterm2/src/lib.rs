@@ -35,9 +35,11 @@ const REPORT_EVENTS: &[&str] = &[
 ];
 
 pub fn extension(terminal: Terminal) -> Extension {
+    // Outside iTerm2 every report is a no-op, and pi would still send each event with a snapshot.
+    let events = if terminal.iterm2 { REPORT_EVENTS } else { &[] };
     let reporter = Arc::new(Reporter::new(terminal));
     let mut ext = Extension::new("iterm2");
-    for event in REPORT_EVENTS {
+    for event in events {
         let reporter = reporter.clone();
         ext = ext.on(event, move |ev: EventCtx| {
             let reporter = reporter.clone();

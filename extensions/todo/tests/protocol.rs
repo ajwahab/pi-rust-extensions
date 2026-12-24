@@ -246,3 +246,32 @@ async fn child_scope_tags_details_and_draws_no_widget() {
     assert!(host.seen_method("ui.setWidget").is_empty());
     host.finish().await;
 }
+
+#[tokio::test]
+async fn failed_and_read_only_calls_keep_the_committed_snapshot() {
+    let agent = pi_ext_e2e::TempDir::new().unwrap();
+    let mut host = started(&agent).await;
+    for (id, params) in [
+        (2, json!({"action": "create", "subject": "Ship"})),
+        (
+            3,
+            json!({"action": "update", "id": 99, "subject": "Missing"}),
+        ),
+        (4, json!({"action": "list"})),
+    ] {
+        let call = json!({"name": "todo", "ctx": ctx(), "params": params});
+        host.request(id, "tool.execute", call).await;
+        let response = host.response(id).await;
+        let result = &response["result"];
+        let entries = host.seen_method("session.appendEntry");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(result["details"]["tasks"], entries[0]["data"]["tasks"]);
+        assert_eq!(result["details"]["nextId"], 2);
+        if id == 3 {
+            assert_eq!(result["details"]["error"], "#99 not found");
+        } else if id == 4 {
+            assert_eq!(result["content"][0]["text"], "[pending] #1 Ship");
+        }
+    }
+    host.finish().await;
+}

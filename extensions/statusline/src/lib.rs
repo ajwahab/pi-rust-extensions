@@ -83,7 +83,7 @@ pub fn extension(home: PathBuf) -> Extension {
     let mut ext = Extension::new("statusline");
     for event in RENDER_EVENTS {
         let footer = footer.clone();
-        ext = ext.on(event, move |ev: EventCtx| {
+        let render = move |ev: EventCtx| {
             let footer = footer.clone();
             async move {
                 footer.observe(&ev);
@@ -92,6 +92,10 @@ pub fn extension(home: PathBuf) -> Extension {
                 }
                 let breakdown = BREAKDOWN_EVENTS.contains(&ev.name());
                 if ev.name() == "session_start" {
+                    // pi emits the startup events after the session_start handlers return.
+                    if footer::runs_in_tui(ev.host()) {
+                        ev.host().subscribe_events(RENDER_EVENTS).await?;
+                    }
                     colors::load_theme(ev.host()).await;
                     footer.reload(ev.host()).await;
                     // The reload decides whether a line shows the bar, so the breakdown comes after it.
@@ -105,7 +109,13 @@ pub fn extension(home: PathBuf) -> Extension {
                 }
                 Ok(())
             }
-        });
+        };
+        // The footer shows only in the TUI, so other modes skip the per-turn events: pi sends
+        // each one with a snapshot, and a breakdown asks pi to count the context.
+        ext = match *event {
+            "session_start" => ext.on(event, render),
+            _ => ext.on_later(event, render),
+        };
     }
     let (start, surface, command, themed, data) = (
         footer.clone(),

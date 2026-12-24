@@ -23,6 +23,7 @@ mod reply;
 mod server;
 mod snapshot;
 mod spec;
+mod stdio;
 pub mod style;
 mod surface;
 #[cfg(feature = "test-util")]

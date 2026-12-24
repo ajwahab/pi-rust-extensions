@@ -233,7 +233,7 @@ pub fn cache_hit_rate(usage: &Value) -> Option<f64> {
     let read = u64_at(usage, "cacheRead").unwrap_or(0);
     let prompt =
         u64_at(usage, "input").unwrap_or(0) + read + u64_at(usage, "cacheWrite").unwrap_or(0);
-    (prompt > 0).then(|| read as f64 / prompt as f64 * 100.0)
+    (prompt > 0).then_some(read as f64 / prompt as f64 * 100.0)
 }
 
 pub fn format_tokens(count: u64) -> String {

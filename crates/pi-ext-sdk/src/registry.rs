@@ -38,6 +38,8 @@ pub(crate) struct Registry {
     pub(crate) shortcuts: Vec<(ShortcutSpec, ShortcutFn)>,
     pub(crate) flags: Vec<FlagSpec>,
     pub(crate) events: Vec<(String, EventFn)>,
+    /// Events with handlers that pi does not send until [`crate::Host::subscribe_events`] asks.
+    pub(crate) later: Vec<String>,
     pub(crate) providers: Vec<(String, Value)>,
     /// Builds more providers from the `initialize` params, when a config depends on the host.
     pub(crate) provider_factory: Option<ProviderFactory>,
@@ -158,7 +160,7 @@ impl Registry {
     pub(crate) fn event_names(&self) -> Vec<String> {
         let mut names: Vec<String> = Vec::new();
         for (name, _) in &self.events {
-            if !names.contains(name) {
+            if !names.contains(name) && !self.later.contains(name) {
                 names.push(name.clone());
             }
         }
@@ -202,12 +204,12 @@ impl Registry {
             ("shortcuts", json!(shortcuts)),
             ("flags", json!(self.flags)),
             ("events", json!(self.event_names())),
-            ("providers", json!(providers)),
+            ("providers", Value::Array(providers)),
             ("virtualModels", json!(models)),
-            ("autocomplete", json!(autocomplete)),
+            ("autocomplete", Value::Array(autocomplete)),
             ("messageRenderers", json!(keys(&self.message_renderers))),
             ("entryRenderers", json!(keys(&self.entry_renderers))),
-            ("toolRenderers", json!(self.tool_renderers())),
+            ("toolRenderers", Value::Array(self.tool_renderers())),
         ];
         for (key, value) in fields {
             if value.as_array().is_some_and(|items| !items.is_empty()) {

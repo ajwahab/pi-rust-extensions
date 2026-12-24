@@ -1,6 +1,6 @@
 # pi-ext-observational-memory
 
-Created 2026-10-30. Last updated 2026-11-04.
+Created 2026-10-30. Last updated 2026-12-24.
 
 A Rust port of the pi package `pi-observational-memory` 3.1.4 for pi-rust native extensions. Run it as `pi-rust-ext-extra observational-memory`.
 
@@ -15,6 +15,7 @@ When pi compacts, the extension replaces pi's summary with the memory. The `reca
 ## Triggers
 
 - `agent_start`, `turn_end`: when the session grew by `observeAfterTokens` since the last observation, or by `reflectAfterTokens` since the last reflection, the pipeline runs in a background task. Growth comes from the provider-reported context tokens when pi can measure it, else from a 4 characters per token estimate. One pipeline runs at a time. The dropper runs only after the reflector recorded reflections in the same run.
+  - Checking reads the whole branch from pi, so `agent_start` always checks and `turn_end` checks only once the turns since the last check could have used half of the tokens left before a stage is due. Turns are estimated at 4 characters per token of their message and tool results.
 - `agent_settled`: when the estimated source tokens since the last compaction reach the threshold, the extension calls `ctx.compact` (when pi is idle).
 - `session_before_compact`: returns `{ compaction: { summary, firstKeptEntryId, tokensBefore, details } }`. The summary starts with "These are condensed memories from earlier in this session." and has `## Reflections` and `## Observations` sections with `[id] timestamp [relevance] text` lines. With no memory, it returns nothing and pi's summarizer runs. A second compaction during a running one gets `{ cancel: true }`.
 

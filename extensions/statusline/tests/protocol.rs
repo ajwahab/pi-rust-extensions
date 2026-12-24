@@ -231,6 +231,34 @@ async fn the_footer_follows_the_snapshot_mode_over_the_load_time_mode() {
     host.finish().await.unwrap();
 }
 
+/// Outside the TUI nothing renders, so pi sends no per-turn events after `session_start`.
+#[tokio::test]
+async fn rpc_mode_subscribes_to_no_render_events() {
+    let dirs = Dirs::new("rpc-mode");
+    let mut host = TestHost::start(extension(PathBuf::from("/nonexistent-home")));
+    let init = host
+        .initialize_as(
+            dirs.cwd().to_str().unwrap(),
+            dirs.agent().to_str().unwrap(),
+            "rpc",
+            true,
+        )
+        .await;
+    let events = init["events"].as_array().unwrap();
+    assert!(events.contains(&json!("session_start")), "{init}");
+    assert!(!events.contains(&json!("turn_end")), "{init}");
+    let mut ctx = ctx(&dirs.cwd(), false);
+    ctx["mode"] = json!("rpc");
+    let event =
+        json!({ "name": "session_start", "event": { "type": "session_start" }, "ctx": ctx });
+    host.request(1, "event", event).await;
+    let mut seen = Seen::default();
+    pump(&mut host, &mut seen, 1, |seen| seen.responded).await;
+    assert!(seen.footers.is_empty(), "{seen:?}");
+    assert!(host.subscribed.is_empty(), "{:?}", host.subscribed);
+    host.finish().await.unwrap();
+}
+
 #[path = "protocol/live.rs"]
 mod live;
 

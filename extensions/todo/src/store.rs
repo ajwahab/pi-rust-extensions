@@ -97,26 +97,25 @@ impl Store {
         let args = params::prepare(args);
         let parsed =
             params::parse_action(&args).and_then(|action| Ok((action, params::parse(&args)?)));
-        let (action, outcome) = {
+        let (details, op) = {
             let mut runtime = self.lock();
-            let current = runtime.state.clone();
+            let current = &runtime.state;
             let (action, (state, op)) = match parsed {
-                Ok((action, p)) => (action, reducer::apply(&current, action, &p)),
-                Err(message) => (Action::List, reducer::error(&current, message)),
+                Ok((action, p)) => (action, reducer::apply(current, action, &p)),
+                Err(message) => (Action::List, reducer::error(current, message)),
             };
             if state.next_id < current.next_id {
                 runtime.reset_display();
             }
-            runtime.state = state.clone();
-            (action, (state, op))
+            runtime.state = state;
+            let details = format::details(action, args, &runtime.state, &op, self.scope());
+            (details, op)
         };
-        let (state, op) = outcome;
-        let details = format::details(action, args, &state, &op, self.scope());
         if op.changes_state() {
             host.append_entry(STATE_ENTRY_TYPE, &details).await?;
             self.refresh(host).await?;
         }
-        Ok(ToolResult::text(format::content(&op, &state)).details(details))
+        Ok(ToolResult::text(format::content(&op, &details.state)).details(details))
     }
 
     /// Applies a TUI change through the reducer; returns the result text.

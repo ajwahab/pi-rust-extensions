@@ -11,7 +11,7 @@ use crate::host_glue::{HostCompleter, HostMemory, resolve_memory_model, state_di
 use crate::ledger::{
     build_compaction_projection, raw_tokens_since_last_compaction, render_summary,
 };
-use crate::pipeline::{PipelineCtx, any_stage_due, run_pipeline};
+use crate::pipeline::{PipelineCtx, run_pipeline, stage_headroom};
 use crate::runtime::MemoryHost;
 
 fn run_id() -> String {
@@ -26,9 +26,24 @@ fn run_id() -> String {
     )
 }
 
+/// Characters / 4 of the turn's assistant message and tool results, in JSON. The JSON text is
+/// longer than the content, so the estimate errs high.
+fn turn_estimate(event: &Value) -> u64 {
+    let chars = ["message", "toolResults"]
+        .iter()
+        .filter_map(|key| event.get(*key))
+        .map(|value| value.to_string().len())
+        .sum::<usize>();
+    (chars / 4) as u64
+}
+
 /// `agent_start` / `turn_end`: starts the pipeline in a background task when a stage is due
-/// and no compaction runs.
+/// and no compaction runs. Checking reads the whole branch from pi, so `turn_end` checks only
+/// once the turns since the last check could make a stage due.
 pub fn launch_consolidation(state: Arc<State>, ev: &EventCtx) {
+    if ev.name() == "turn_end" && !state.runtime.turn_may_be_due(turn_estimate(ev.event())) {
+        return;
+    }
     let host = ev.host().clone();
     let snapshot = ev.snapshot().clone();
     tokio::spawn(async move {
@@ -45,9 +60,13 @@ pub fn launch_consolidation(state: Arc<State>, ev: &EventCtx) {
         }
         let memory = HostMemory(host.clone());
         let Ok(entries) = memory.branch().await else {
+            runtime.checked(0);
             return;
         };
-        if !any_stage_due(&entries, &config, memory.context_tokens().await) {
+        let headroom = stage_headroom(&entries, &config, memory.context_tokens().await);
+        // After a run the anchors moved, so the next turn checks again.
+        runtime.checked(headroom);
+        if headroom > 0 {
             return;
         }
         runtime.begin_consolidation();

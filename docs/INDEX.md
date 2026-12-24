@@ -1,10 +1,11 @@
 # Docs index
 
-Created 2026-10-29. Last updated 2026-12-23.
+Created 2026-10-29. Last updated 2026-12-24.
 
 | Doc | Read when |
 | --- | --- |
 | [Todo Tree](../extensions/todo-tree/README.md) | You change task scopes, the Paseo board format, note delivery or the optional replacement for `todo`. |
+| [benchmarks.md](benchmarks.md) | You change event subscriptions, the SDK protocol loop or anything that runs on every turn, or you compare builds with pi-agent-bench. |
 | [release.md](release.md) | You make a release, change the release workflow, change `marketplace.json`, or verify release assets |
 | [pi-rust 0.9.2 native extension protocol](https://github.com/yannelli/pi-rust/blob/v0.9.2/docs/extensions/native-protocol.md) | You change how deferred manages active tools. See tool registration and `tools.setActive` in protocol version 1. |
 | [subscription-router: Models per account](../extensions/subscription-router/README.md#models-per-account) | You change how the router reads account model lists, matches model ids, or detects a model an account does not have. The endpoints and headers copy pi-rust `model_lists/anthropic.rs` and `model_lists/codex.rs`. |

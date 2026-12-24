@@ -43,6 +43,16 @@ pub struct Runtime {
     pub project_untrusted_notified: AtomicBool,
     pub state: Mutex<RunState>,
     finished: Notify,
+    growth: Mutex<Growth>,
+}
+
+/// What `turn_end` knows between full checks, which read the whole branch from pi.
+#[derive(Default)]
+struct Growth {
+    /// Tokens left before a stage was due at the last check; zero forces the next check.
+    headroom: u64,
+    /// Estimated tokens the turns since that check added.
+    since_check: u64,
 }
 
 impl Runtime {
@@ -82,6 +92,23 @@ impl Runtime {
         }
     }
 
+    /// Adds one turn's estimate and says whether the turns since the last check could have
+    /// used up half its headroom. The half allows for estimates that are off by up to 2x.
+    pub fn turn_may_be_due(&self, estimate: u64) -> bool {
+        let mut growth = self.growth.lock().unwrap_or_else(|p| p.into_inner());
+        growth.since_check = growth.since_check.saturating_add(estimate);
+        growth.since_check.saturating_mul(2) >= growth.headroom
+    }
+
+    /// Records a full check: `headroom` tokens until a stage is due, or zero when unknown.
+    pub fn checked(&self, headroom: u64) {
+        let mut growth = self.growth.lock().unwrap_or_else(|p| p.into_inner());
+        *growth = Growth {
+            headroom,
+            since_check: 0,
+        };
+    }
+
     pub fn begin_consolidation(&self) {
         let mut state = self.state();
         state.phase = None;
@@ -114,5 +141,35 @@ impl Drop for FlagGuard<'_> {
     fn drop(&mut self) {
         self.flag.store(false, Ordering::SeqCst);
         self.finished.notify_waiters();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Runtime;
+
+    #[test]
+    fn turns_check_first_then_once_half_the_headroom_may_be_used() {
+        let runtime = Runtime::default();
+        assert!(runtime.turn_may_be_due(1), "no check yet");
+        runtime.checked(10_000);
+        assert!(!runtime.turn_may_be_due(2_000));
+        assert!(!runtime.turn_may_be_due(2_999));
+        assert!(
+            runtime.turn_may_be_due(1),
+            "5,000 estimated tokens can be 10,000 real ones"
+        );
+        runtime.checked(10_000);
+        assert!(
+            !runtime.turn_may_be_due(4_999),
+            "a check starts the count again"
+        );
+    }
+
+    #[test]
+    fn a_due_or_failed_check_makes_the_next_turn_check() {
+        let runtime = Runtime::default();
+        runtime.checked(0);
+        assert!(runtime.turn_may_be_due(0));
     }
 }

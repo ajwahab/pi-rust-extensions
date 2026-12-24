@@ -44,8 +44,26 @@ macro_rules! boxed {
     };
 }
 
-/// pi-rust-only events (see `events::host`).
-const HOST_EVENTS: [(&str, Handler<HostFuture>); 8] = [
+/// Events that only matter once a hook is configured. pi sends each subscribed event with its
+/// payload and a context snapshot, so without hooks the extension subscribes to none of them.
+const HOOK_EVENTS: [(&str, Handler<HostFuture>); 20] = [
+    (
+        "before_agent_start",
+        boxed!(events::session::before_agent_start),
+    ),
+    (
+        "session_before_compact",
+        boxed!(events::session::session_before_compact),
+    ),
+    ("session_compact", boxed!(events::session::session_compact)),
+    ("model_select", boxed!(events::session::model_select)),
+    ("input", boxed!(events::agent::input)),
+    ("agent_end", boxed!(events::agent::agent_end)),
+    ("agent_settled", boxed!(events::agent::agent_settled)),
+    ("tool_call", boxed!(events::tool::tool_call)),
+    ("tool_result", boxed!(events::tool::tool_result)),
+    ("turn_end", boxed!(events::tool::turn_end)),
+    // pi-rust-only events (see `events::host`).
     (
         "instructions_loaded",
         boxed!(events::host::instructions_loaded),
@@ -60,7 +78,21 @@ const HOST_EVENTS: [(&str, Handler<HostFuture>); 8] = [
         "mcp_elicitation_result",
         boxed!(events::host::mcp_elicitation_result),
     ),
+    (
+        "before_provider_request",
+        boxed!(events::agent::before_provider_request),
+    ),
+    (
+        "after_provider_response",
+        boxed!(events::agent::after_provider_response),
+    ),
 ];
+
+/// Asks pi to send [`HOOK_EVENTS`], in one request.
+pub(crate) async fn subscribe_hook_events(host: &Host) -> Result<()> {
+    host.subscribe_events(&HOOK_EVENTS.map(|(event, _)| event))
+        .await
+}
 
 pub fn extension(paths: Paths) -> Extension {
     let rt = Runtime::new(paths);
@@ -87,46 +119,10 @@ pub fn extension(paths: Paths) -> Extension {
         "session_shutdown",
         events::session::session_shutdown,
     );
-    ext = on(
-        ext,
-        &rt,
-        "before_agent_start",
-        events::session::before_agent_start,
-    );
-    ext = on(
-        ext,
-        &rt,
-        "session_before_compact",
-        events::session::session_before_compact,
-    );
-    ext = on(
-        ext,
-        &rt,
-        "session_compact",
-        events::session::session_compact,
-    );
-    ext = on(ext, &rt, "model_select", events::session::model_select);
-    ext = on(ext, &rt, "input", events::agent::input);
-    ext = on(ext, &rt, "agent_end", events::agent::agent_end);
-    ext = on(ext, &rt, "agent_settled", events::agent::agent_settled);
-    ext = on(ext, &rt, "tool_call", events::tool::tool_call);
-    ext = on(ext, &rt, "tool_result", events::tool::tool_result);
-    ext = on(ext, &rt, "turn_end", events::tool::turn_end);
-    for (event, handler) in HOST_EVENTS {
-        ext = on(ext, &rt, event, handler);
+    for (event, handler) in HOOK_EVENTS {
+        let rt = rt.clone();
+        ext = ext.on_later(event, move |ev: EventCtx| handler(rt.clone(), ev));
     }
-    ext = on(
-        ext,
-        &rt,
-        "before_provider_request",
-        events::agent::before_provider_request,
-    );
-    ext = on(
-        ext,
-        &rt,
-        "after_provider_response",
-        events::agent::after_provider_response,
-    );
     let worktree_rt = rt.clone();
     ext = ext.command(
         "worktree",

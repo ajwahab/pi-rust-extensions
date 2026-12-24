@@ -41,7 +41,7 @@ impl Peer {
     }
 
     pub(crate) fn notify(&self, method: &str, params: Value) -> Result<()> {
-        self.send_line(protocol::notification(method, params))
+        self.send_line(protocol::call(None, method, params))
     }
 
     pub(crate) fn respond(&self, id: &Value, result: Result<Value>) {
@@ -56,7 +56,7 @@ impl Peer {
         let sent = if self.reader_closed.load(Ordering::Acquire) {
             Err(Error::closed())
         } else {
-            self.send_line(protocol::request(id, method, params))
+            self.send_line(protocol::call(Some(id), method, params))
         };
         if let Err(err) = sent {
             self.pending.lock().expect("pending lock").remove(&id);

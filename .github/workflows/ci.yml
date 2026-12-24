@@ -47,6 +47,24 @@ jobs:
         timeout-minutes: 30
         env:
           PI_REQUIRE_E2E: "1"
+      - name: Check out pi-agent-bench
+        if: runner.os == 'Linux'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yannelli/pi-agent-bench
+          ref: ea670a3a94b3be3639913751303b10beed4297f7
+          path: pi-agent-bench
+          persist-credentials: false
+      # One round of every tier and suite: each scripted turn must complete. No timing gate.
+      - name: Replay agent sessions with every extension tier
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        working-directory: pi-agent-bench
+        run: |
+          cargo build --locked -p pi-rust-ext --bins --manifest-path "$GITHUB_WORKSPACE/Cargo.toml"
+          python3 -B -m pi_agent_bench stage "$GITHUB_WORKSPACE" "$RUNNER_TEMP/builds/debug" --profile debug
+          python3 -B -m pi_agent_bench run --pi "$PI_BIN" --rounds 1 --warmup 0 "$RUNNER_TEMP/builds/debug" > "$RUNNER_TEMP/agent.jsonl"
+          python3 -B -m pi_agent_bench report "$RUNNER_TEMP/agent.jsonl" --baseline debug
       - name: Validate marketplace.json with the index generator
         run: cargo test --locked -p marketplace-index tests::repository_catalog_is_valid -- --exact
         timeout-minutes: 5
