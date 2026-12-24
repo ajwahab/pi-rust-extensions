@@ -2,6 +2,12 @@
 
 All notable changes to pi-rust-extensions are documented here. Versions follow [Semantic Versioning](https://semver.org/); before 1.0, breaking changes bump the minor version.
 
+## [0.5.37] - 2026-12-24
+
+### Fixed
+
+- **lens:** retry a tool that is still open for writing ([3fc5e51](https://github.com/yannelli/pi-rust-extensions/commit/3fc5e512f93e49e71b46b31d3e13f92047a071d0))
+
 ## [0.5.36] - 2026-12-24
 
 ### Added

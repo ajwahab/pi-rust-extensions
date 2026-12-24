@@ -169,7 +169,7 @@
       "name": "lens",
       "displayName": "Lens",
       "description": "Post-write formatters, linters, type checks, LSP diagnostics and a read-before-edit guard.",
-      "version": "0.5.35",
+      "version": "0.5.37",
       "args": [
         "lens"
       ],
